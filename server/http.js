@@ -423,10 +423,12 @@ function createShop({filename,sandbox=false,alipay,alipaySandboxCheckout=false,t
 if (require.main===module) {
   const {sandbox,alipay,filename,mode}=environment();
   const port=Number(process.env.FOLD_PORT || 4173);
+  const host=process.env.FOLD_HOST || '127.0.0.1';
+  requireThat(host==='127.0.0.1' || host==='0.0.0.0',400,'FOLD_HOST 仅支持 127.0.0.1 或 0.0.0.0。');
   const shop=createShop({filename,sandbox,alipay:alipay?loadConfigured():null,
     alipaySandboxCheckout:process.env.FOLD_ALIPAY_SANDBOX_CHECKOUT==='1',
     testSecret:process.env.FOLD_TEST_PAYMENT_SECRET,seed:process.argv.includes('--seed')});
-  shop.server.listen(port,'127.0.0.1',()=>console.log('Fold API: http://127.0.0.1:'+port+' ('+mode+')'));
+  shop.server.listen(port,host,()=>console.log('Fold API: http://'+host+':'+port+' ('+mode+')'));
   const stop=()=>shop.server.close(()=>shop.db.close());
   process.on('SIGTERM',stop);
   process.on('SIGINT',stop);

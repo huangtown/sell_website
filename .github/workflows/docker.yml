@@ -1,0 +1,96 @@
+name: Docker Hub
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the tested image to Docker Hub
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    name: Build, test and verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      IMAGE: sell_website:${{ github.sha }}
+      PUBLISH: ${{ github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-docker]'))) }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build Node.js 24 image
+        run: |
+          docker build --pull --provenance=false --tag "$IMAGE" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" .
+
+      - name: Run tests without external network access
+        run: |
+          docker run --rm --network none \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/tests,readonly" \
+            --workdir /tests "$IMAGE" node --test "server/*.test.js"
+
+      - name: Smoke test API, worker and shared SQLite storage
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run -d --name shop-api -p 127.0.0.1:4173:4173 -v shop-ci-data:/data "$IMAGE"
+          curl --retry 12 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:4173/api/health
+          docker run -d --network none --name shop-worker -v shop-ci-data:/data "$IMAGE" node server/worker.js
+          for attempt in {1..15}; do
+            if curl -fsS http://127.0.0.1:4173/api/health | jq -e '.status == "ok" and .mode == "payments_off" and .delivery == "unconfigured"'; then
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:4173/api/health | jq -e '.status == "ok" and .mode == "payments_off" and .delivery == "unconfigured"'
+          curl -fsS http://127.0.0.1:4173/api/session | jq -e '.sandbox == false and .channels == []'
+          for path in / /pickup /online/main.js /online/purchases.js /assets/ledger.css; do
+            curl -fsS "http://127.0.0.1:4173$path" > /dev/null
+          done
+          docker exec shop-api node -e 'const fs=require("node:fs"); if (!process.getuid() || !fs.existsSync("/data/store.sqlite") || fs.existsSync("server/shop.test.js")) process.exit(1)'
+
+      - name: Report container startup errors
+        if: failure()
+        run: |
+          docker logs shop-api || true
+          docker logs shop-worker || true
+
+      - name: Sign in to Docker Hub
+        if: env.PUBLISH == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Push tested image with full commit SHA
+        if: env.PUBLISH == 'true'
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+        run: |
+          set -euo pipefail
+          target="docker.io/$DOCKERHUB_USERNAME/$IMAGE"
+          docker tag "$IMAGE" "$target"
+          docker push --quiet "$target"
+
+      - name: Verify published tag against local image
+        if: env.PUBLISH == 'true'
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+        run: |
+          set -euo pipefail
+          target="docker.io/$DOCKERHUB_USERNAME/$IMAGE"
+          local_id="$(docker image inspect --format '{{.Id}}' "$IMAGE")"
+          remote_id="$(docker buildx imagetools inspect --raw "$target" | jq -er '.config.digest')"
+          test "$local_id" = "$remote_id"
+          printf 'Verified Docker Hub tag `%s`\n\nImage ID `%s`\n' "$IMAGE" "$local_id" >> "$GITHUB_STEP_SUMMARY"

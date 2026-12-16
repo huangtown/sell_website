@@ -36,6 +36,14 @@ node --test "server/*.test.js"
 
 测试使用内存数据库、本机 HTTP 和模拟响应。真实库存、真实浏览器及正式环境需要单独验收。
 
+## GitHub Actions 与 Docker Hub
+
+[Docker Hub 工作流](https://github.com/huangtown/sell_website/actions/workflows/docker.yml) 在 `main` 收到推送时构建镜像，在禁用外部网络的容器中运行测试，随后检查网站、提货进程和共享数据库。
+
+普通提交只执行检查。需要发布时，在 GitHub Actions 中选择 **Docker Hub → Run workflow**，分支选 `main` 并勾选 `publish`。也可在推送到 `main` 的最后一条提交消息中加入 `[publish-docker]`。工作流通过检查后才使用仓库密钥 `DOCKERHUB_USERNAME` 和 `DOCKERHUB_TOKEN`，发布 `<Docker ID>/sell_website:<完整提交号>` 并核验远端镜像。不会覆盖 `latest` 或自动部署服务器。
+
+镜像默认启动网站，提货进程使用同一镜像执行 `node server/worker.js`。两个容器须共享同一可写卷并挂载到 `/data`，默认数据库为 `/data/store.sqlite`。镜像内监听 `0.0.0.0:4173`，建议只映射到宿主机 `127.0.0.1:4173`，通过反向代理提供 HTTPS。直接运行 Node.js 时仍默认只监听本机。
+
 ## 目录
 
 | 路径 | 用途 |

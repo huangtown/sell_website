@@ -1,0 +1,15 @@
+# Allow only application assets and server source in the build context.
+**
+!/*.css
+!/*.js
+!online/
+online/**
+!online/*.css
+!online/*.html
+!online/*.js
+!server/
+server/**
+!server/*.js
+!server/*.sql
+**/*.test.js
+**/*.local.js
