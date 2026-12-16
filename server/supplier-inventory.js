@@ -6,24 +6,36 @@ const failureMs=5000;
 
 // The cache belongs to one API instance and one supplier credential. Only
 // non-sensitive inventory counts are cached. No network I/O inside SQLite.
-function supplierInventory(db,{enabled=false,apiKey,fetchImpl,clock=Date.now}={}) {
-  let snapshot=null,inFlight=null;
-  const key=typeof apiKey==='string'?apiKey.trim():'';
+function supplierInventory(db,{enabled=false,apiKey,settings,fetchImpl,clock=Date.now}={}) {
+  let snapshot=null,inFlight=null,revision;
+  const defaultConfig={revision:0,enabled,apiKey:typeof apiKey==='string'?apiKey.trim():''};
+
+  function config() {
+    const current=settings?settings():defaultConfig;
+    if (revision!==current.revision) {
+      revision=current.revision;
+      snapshot=null;
+      inFlight=null;
+    }
+    return current;
+  }
 
   function status() {
+    const {enabled,apiKey,keySource}=config();
     if (!enabled) return {enabled:false,state:'off',checkedAt:null};
-    if (!key) return {enabled:true,state:'missing_key',checkedAt:null};
+    if (!apiKey) return {enabled:true,state:keySource==='unavailable'?'key_unavailable':'missing_key',checkedAt:null};
     if (!snapshot) return {enabled:true,state:'idle',checkedAt:null};
     const age=clock()-snapshot.checkedAt;
     return {enabled:true,checkedAt:snapshot.checkedAt,
       state:!snapshot.counts?'failed':age<0 || age>=cacheMs?'stale':'ready'};
   }
 
-  async function refresh({productId,force=false}={}) {
-    if (!enabled || !key) return;
+  async function refresh({productId,force=false,allowUnmapped=false}={}) {
+    const {enabled,apiKey}=config();
+    if (!enabled || !apiKey) return;
     const mapped=productId===undefined ? db.get('SELECT 1 FROM upstream_variants LIMIT 1') :
       typeof productId==='string' && db.get('SELECT 1 FROM upstream_variants WHERE product_id=? LIMIT 1',productId);
-    if (!mapped) return;
+    if (!mapped && !allowUnmapped) return;
     if (inFlight) return inFlight;
     const current=status();
     if (!force && (current.state==='ready' ||
@@ -31,11 +43,11 @@ function supplierInventory(db,{enabled=false,apiKey,fetchImpl,clock=Date.now}={}
     // New successes may arrive while the supplier request is in flight. Keep
     // those units reserved until a later read can see the sale upstream.
     const sequence=db.get('SELECT COALESCE(max(id),0) AS n FROM upstream_purchase_archive').n;
-    inFlight=fetchProducts({apiKey:key,fetchImpl}).then(
-      counts=>{snapshot={counts,checkedAt:clock(),sequence};},
-      ()=>{snapshot={counts:null,checkedAt:clock(),sequence};}
-    ).finally(()=>{inFlight=null;});
-    return inFlight;
+    const save=counts=>{if (inFlight===request) snapshot={counts,checkedAt:clock(),sequence};};
+    const request=fetchProducts({apiKey,fetchImpl}).then(save,()=>save(null))
+      .finally(()=>{if (inFlight===request) inFlight=null;});
+    inFlight=request;
+    return request;
   }
 
   function quote(id,manualAvailable,paused) {
@@ -53,7 +65,7 @@ function supplierInventory(db,{enabled=false,apiKey,fetchImpl,clock=Date.now}={}
     return {stockStatus,checkedAt,supplierAvailable,
       available:paused?0:Math.min(remaining,manualAvailable ?? remaining)};
   }
-  return {enabled,status,refresh,quote};
+  return {get enabled() {return config().enabled;},status,refresh,quote};
 }
 
 module.exports={supplierInventory};

@@ -17,7 +17,7 @@ window.FoldOnlineMerchant = (() => {
     const paymentsAllowed=owner || account.role==='finance';
     const viewOptions=[
       ...(productsAllowed?[['products','商品与库存'],['upstream','上游提货'],['purchases','采购记录']]:[]),...(paymentsAllowed?[['finance','充值与对账']]:[]),
-      ...(owner?[['contact','客服设置'],['team','员工权限']]:[]),['logs','操作日志']
+      ...(owner?[['stock-settings','库存同步设置'],['contact','客服设置'],['team','员工权限']]:[]),['logs','操作日志']
     ];
     let items=[];
     let seq=0;
@@ -286,6 +286,121 @@ window.FoldOnlineMerchant = (() => {
       view.querySelector('#new-product').onclick=()=>edit(blank());
       view.querySelectorAll('[data-action]').forEach(b=>{b.onclick=()=>({edit,copy,fields,delivery})[b.dataset.action](items[Number(b.dataset.row)]);});
     }
+    function showStockSettings(settings) {
+      const endpoint='/staff/upstream/stock/settings';
+      const keySources={environment:'服务器配置',saved:'商家工作台',none:'未配置',unavailable:'已保存，暂不可读取'};
+      const syncStates={
+        off:'同步已关闭',missing_key:'缺少查询密钥',key_unavailable:'已保存的密钥无法读取',
+        idle:'等待首次查询',ready:'上游库存已同步',failed:'上游库存查询失败',stale:'库存数据已过期'
+      };
+      view.innerHTML=`<div class="on-list-head"><h2>库存同步设置</h2>
+        <button type="button" class="delivery-link" id="back-to-upstream">返回上游提货</button></div>
+        <div class="stock-settings-layout">
+          <form id="stock-settings" class="stock-settings-panel" autocomplete="off">
+            <fieldset>
+              <legend>查询配置</legend>
+              <label class="on-field">库存同步<select name="enabled" aria-describedby="stock-settings-mode-hint">
+                <option value="default">使用服务器默认值</option>
+                <option value="on">开启同步</option>
+                <option value="off">关闭同步</option>
+              </select></label>
+              <p class="om-muted" id="stock-settings-mode-hint">保存后立即生效。关闭同步时按本店手动库存处理。</p>
+              <label class="on-field">库存查询密钥<input type="password" name="apiKey" maxlength="512" autocomplete="new-password"
+                spellcheck="false" autocapitalize="none" aria-describedby="stock-settings-key-hint"></label>
+              <p class="om-muted" id="stock-settings-key-hint">留空保留当前密钥。密钥保存后仅显示来源。</p>
+              <label class="on-field on-check" id="stock-settings-clear" hidden><input type="checkbox" name="clearApiKey">
+                移除已保存的密钥，恢复使用服务器配置</label>
+              <button type="submit" class="delivery-primary">保存设置</button>
+            </fieldset>
+            <p role="status" id="stock-settings-result" class="om-muted"></p>
+          </form>
+          <section class="stock-settings-panel stock-settings-status" aria-labelledby="stock-settings-heading">
+            <h3 id="stock-settings-heading">运行状态</h3>
+            <dl aria-live="polite">
+              <div><dt>同步开关</dt><dd data-stock-setting="enabled"></dd></div>
+              <div><dt>密钥来源</dt><dd data-stock-setting="key"></dd></div>
+              <div><dt>查询状态</dt><dd data-stock-setting="state"></dd></div>
+              <div><dt>最近查询</dt><dd data-stock-setting="time"></dd></div>
+            </dl>
+            <button type="button" class="delivery-secondary" id="check-stock-settings">测试连接</button>
+            <p class="om-muted">测试使用已保存的配置，只查询库存。</p>
+            <p role="status" id="stock-settings-check-result" class="om-muted"></p>
+          </section>
+        </div>`;
+      view.querySelector('#back-to-upstream').onclick=()=>choose('upstream');
+      const form=view.querySelector('#stock-settings'), fields=form.querySelector('fieldset');
+      const {enabled,apiKey,clearApiKey}=form.elements;
+      const remove=form.querySelector('#stock-settings-clear'), result=form.querySelector('#stock-settings-result');
+      const check=view.querySelector('#check-stock-settings');
+      const checkResult=view.querySelector('#stock-settings-check-result');
+      const display=name=>view.querySelector(`[data-stock-setting="${name}"]`);
+      let current=settings,busy=false;
+      function updateControls() {
+        fields.disabled=busy || !current.available;
+        apiKey.disabled=clearApiKey.checked;
+        check.disabled=busy || !current.available || !current.enabled || !['environment','saved'].includes(current.keySource);
+      }
+      function paint() {
+        display('enabled').textContent=current.enabled?'已开启':'已关闭';
+        display('key').textContent=keySources[current.keySource] || '未配置';
+        display('state').textContent=current.available?(syncStates[current.state] || '等待首次查询'):'当前运行模式不支持连接真实上游';
+        display('state').dataset.warning=String(current.available && ['missing_key','key_unavailable','failed','stale'].includes(current.state));
+        display('time').textContent=Number.isFinite(current.checkedAt)?new Date(current.checkedAt).toLocaleString('zh-CN',{hour12:false}):'尚未查询';
+        updateControls();
+      }
+      function resetForm() {
+        enabled.value=current.override===null?'default':current.override?'on':'off';
+        apiKey.value='';
+        clearApiKey.checked=false;
+        remove.hidden=!['saved','unavailable'].includes(current.keySource);
+        paint();
+      }
+      function feedback(target,message,warning=false) {
+        target.textContent=message;
+        target.dataset.warning=String(warning);
+      }
+      clearApiKey.onchange=updateControls;
+      resetForm();
+      form.onsubmit=async event=>{
+        event.preventDefault();
+        if (busy || !current.available) return;
+        const next={revision:current.revision,enabled:enabled.value==='default'?null:enabled.value==='on'};
+        if (clearApiKey.checked) next.clearApiKey=true;
+        else if (apiKey.value.trim()) next.apiKey=apiKey.value.trim();
+        busy=true;
+        updateControls();
+        checkResult.textContent='';
+        feedback(result,'正在保存设置。');
+        try {
+          current=await call(endpoint,'PUT',next);
+          if (form.isConnected) {
+            resetForm();
+            feedback(result,'设置已保存。');
+          }
+        } catch(error) {
+          if (form.isConnected) feedback(result,error.message,true);
+        } finally {busy=false;if (form.isConnected) updateControls();}
+      };
+      check.onclick=async()=>{
+        if (check.disabled) return;
+        busy=true;
+        updateControls();
+        feedback(checkResult,'正在查询上游库存。');
+        try {
+          const checked=await call(endpoint+'/check','POST',{});
+          if (!form.isConnected) return;
+          if (checked.revision!==current.revision) {
+            feedback(checkResult,'设置已更新，请重新打开本页后再试。',true);
+            return;
+          }
+          current=checked;
+          paint();
+          feedback(checkResult,checked.state==='ready'?'连接成功，已取得上游库存响应。':syncStates[checked.state] || '未取得库存响应。',checked.state!=='ready');
+        } catch(error) {
+          if (form.isConnected) feedback(checkResult,error.message,true);
+        } finally {busy=false;if (form.isConnected) updateControls();}
+      };
+    }
     function showUpstream(settings,number) {
       drawHealth(settings.health);
       const jobStates={queued:'排队中',processing:'处理中',succeeded:'已完成',failed:'失败',review:'待核对',refunded:'已退回余额'};
@@ -299,7 +414,9 @@ window.FoldOnlineMerchant = (() => {
         upstream_account_unverified:'历史订单未记录采购账户',upstream_account_mismatch:'原采购账户待核对',
         upstream_invalid_reference:'上游采购单号无效',upstream_delivery_error:'交付保存失败',
         upstream_unconfigured:'上游提货配置不完整'};
-      view.innerHTML=`<div class="on-list-head"><h2>上游提货</h2><button id="refresh-upstream" class="delivery-secondary" type="button">刷新</button></div>
+      view.innerHTML=`<div class="on-list-head"><h2>上游提货</h2><div class="on-actions">
+        ${owner?'<button id="open-stock-settings" class="delivery-secondary" type="button">库存同步设置</button>':''}
+        <button id="refresh-upstream" class="delivery-secondary" type="button">刷新</button></div></div>
         <p class="om-muted">选择上游采购后，按规格填写上游商品 ID。留空的规格暂停购买。修改映射后，未付款的买家须重新确认商品，已付款订单仍按原映射交付。</p>
         <p class="om-muted">${settings.mode==='mock'?'本地模拟提货只生成示例数据，不会发送任何上游请求。':settings.configured?'正式上游配置已加载，请确认提货进程在线。':'上游提货当前关闭，暂不能签发提货码。'}</p>
         ${settings.products.length?settings.products.map(product=>`<form class="upstream-product-form" data-product="${escape(product.productId)}" data-revision="${product.revision}">
@@ -332,9 +449,10 @@ window.FoldOnlineMerchant = (() => {
             ${job.accountBlocked?`<button class="delivery-link" type="button" data-hold="${escape(job.number)}">转人工核对</button>`:''}
             ${job.state==='review'?`<button class="delivery-link" type="button" data-review="${escape(job.number)}">录入核对结果</button>`:''}</div></td></tr>`).join('')}</tbody></table></div>`:'<p class="om-muted">暂无提货码兑换任务。</p>'}`;
       view.querySelector('#refresh-upstream').onclick=()=>choose('upstream',number);
+      if (owner) view.querySelector('#open-stock-settings').onclick=()=>choose('stock-settings');
       const limits=view.querySelector('#stock-limits'),stockInfo=view.querySelector('#stock-info');
       const reload=view.querySelector('#reload-stock'),stockMode=view.querySelector('#stock-mode');
-      const stockIssues={failed:'上游库存查询失败',missing_key:'未配置库存查询密钥',missing:'未查到有效的上游商品库存',
+      const stockIssues={failed:'上游库存查询失败',missing_key:'未配置库存查询密钥',key_unavailable:'已保存的库存查询密钥无法读取',missing:'未查到有效的上游商品库存',
         idle:'等待首次同步',stale:'上游库存已过期'};
       const stamp=ms=>Number.isFinite(ms)?new Date(ms).toLocaleString('zh-CN',{hour12:false}):'';
       const units=n=>Number.isSafeInteger(n)?n.toLocaleString('zh-CN')+' 份':'—';
@@ -834,7 +952,7 @@ window.FoldOnlineMerchant = (() => {
         'upstream.product':'更新商品上游映射','upstream.purchase_queued':'客户兑换提货码',
         'upstream.purchase_review':'上游采购待核对','upstream.purchase_review_resolved':'人工确认上游采购',
         'upstream.purchase_succeeded':'上游采购完成','orders.read':'查看订单详情','orders.attachment':'查看订单附件',
-        'store.contact':'更新客服设置','delivery.retry':'重试本地交付','delivery.failed':'本地交付失败',
+        'store.contact':'更新客服设置','store.stock_sync':'更新库存同步设置','delivery.retry':'重试本地交付','delivery.failed':'本地交付失败',
         'staff.invited':'创建员工','staff.role_changed':'修改员工角色','staff.enabled':'启用员工',
         'staff.disabled':'停用员工','staff.setup_reissued':'重发员工设置码',
         'account.recovery_issued':'生成账户恢复码','account.password_changed':'修改账户密码',
@@ -885,6 +1003,10 @@ window.FoldOnlineMerchant = (() => {
         if (section==='upstream') {
           const data=await call('/staff/upstream/products'+(orderNumber?'?number='+encodeURIComponent(orderNumber):''));
           if (usable()) showUpstream(data,orderNumber);
+        }
+        if (section==='stock-settings' && owner) {
+          const settings=await call('/staff/upstream/stock/settings');
+          if (usable()) showStockSettings(settings);
         }
         if (section==='finance') {const data=await Promise.all([call('/staff/reconciliation'),call('/session')]);if (usable()) showFinance(...data);}
         if (section==='logs') {if (usable()) showAudit();}

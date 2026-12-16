@@ -123,6 +123,34 @@ html[data-layout="merchant-orders"] #merchant-button { display:flex; }
 .stock-limit [role=status]:empty,#stock-info:empty { display:none; }
 .upstream-stock-section #stock-info { margin:10px 0 14px; color:var(--s-coding); }
 .upstream-stock-section #stock-info[data-warning="true"],.stock-linked [data-warning="true"] { color:var(--s-media); }
+.stock-settings-layout {
+  display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);
+  gap:16px; align-items:start; max-width:960px;
+}
+.stock-settings-panel {
+  min-width:0; padding:clamp(16px,3vw,24px); border:1px solid var(--hair-2);
+  border-radius:16px; background:var(--bg-elev); overflow-wrap:anywhere;
+}
+.stock-settings-panel fieldset { min-width:0; padding:0; margin:0; border:0; }
+.stock-settings-panel :is(legend,h3) { padding:0; margin:0 0 14px; font-size:16px; font-weight:680; }
+.stock-settings-panel .on-field select {
+  width:100%; display:block; border:1px solid var(--hair-2); border-radius:10px; margin:5px 0;
+  padding:8px 10px; background:var(--bg-elev); color:var(--ink); font:14px/1.4 var(--font-sans);
+}
+.stock-settings-panel p { margin:6px 0 14px; }
+.stock-settings-panel [role="status"] { margin:12px 0 0; }
+.stock-settings-panel [role="status"]:empty,.stock-settings-panel [hidden] { display:none; }
+.stock-settings-panel [data-warning="true"] { color:var(--s-media); }
+.stock-settings-panel :is(button,input,select):disabled { opacity:.6; cursor:default; }
+.stock-settings-status dl { margin:0 0 16px; font-size:13px; }
+.stock-settings-status dl div {
+  display:grid; grid-template-columns:5em minmax(0,1fr); gap:12px;
+  padding:9px 0; border-bottom:1px solid var(--hair);
+}
+.stock-settings-status dt { color:var(--ink-3); }
+.stock-settings-status dd { margin:0; color:var(--ink); }
+.stock-settings-status > p:not([role="status"]) { margin-bottom:0; }
+@media(max-width:640px) { .stock-settings-layout { grid-template-columns:minmax(0,1fr); } }
 .stock-limit.stock-linked { grid-template-columns:minmax(0,1fr) 145px auto; gap:8px 14px; }
 .stock-metrics { grid-column:1/-1; grid-row:2; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); margin:0; padding:12px 0; background:var(--tile); border-radius:12px; }
 .stock-metrics div { padding:0 14px; border-left:1px solid var(--hair); overflow-wrap:anywhere; }

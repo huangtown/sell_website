@@ -8,6 +8,7 @@ product_site-private/
 **/alipay-*.local.json
 *.pem
 *.key
+*.stock-key
 *.p12
 *.pfx
 *凭据*.txt

@@ -13,6 +13,7 @@ const {orderReads}=require('./order-reads');
 const {orderRefunds}=require('./order-refunds');
 const {purchaseArchive}=require('./purchase-archive');
 const {supplierInventory}=require('./supplier-inventory');
+const {stockSettings}=require('./stock-settings');
 const {fulfillment}=require('./fulfillment');
 const {upstreamFulfillment,configuredPurchaseMode}=require('./upstream-fulfillment');
 const {loadConfigured,orderPattern,notifyPath,returnPath}=require('./alipay');
@@ -108,7 +109,8 @@ function createShop({filename,sandbox=false,alipay,alipaySandboxCheckout=false,t
   requireThat(!sandbox || !alipay,400,'测试模拟和支付宝沙箱必须独立运行。');
   const external=sandbox?null:shopOrigin(publicOrigin,alipay?.publicOrigin);
   const mode=sandbox?'sandbox':alipay?'alipay-sandbox':'payments_off';
-  const db=openStore(filename || process.env.FOLD_DB || (sandbox?sandboxPath:alipay?alipaySandboxPath:defaultPath));
+  const databasePath=filename || process.env.FOLD_DB || (sandbox?sandboxPath:alipay?alipaySandboxPath:defaultPath);
+  const db=openStore(databasePath);
   try { verifyMode(db,mode); }
   catch (error) { db.close();throw error; }
   const users=accounts(db);
@@ -119,7 +121,10 @@ function createShop({filename,sandbox=false,alipay,alipaySandboxCheckout=false,t
   const simulated=!!sandbox || !!alipay || upstreamOptions?.purchaseMode==='mock';
   const enabled=upstreamOptions?.stockSync ?? (!simulated &&
     (stockSwitch==='1' || stockSwitch!=='0' && configuredMode==='live'));
-  const inventory=supplierInventory(db,{enabled,apiKey:upstreamOptions?.apiKey ?? process.env.FOLD_UPSTREAM_API_KEY,
+  const stockConfig=stockSettings(db,{
+    filename:databasePath,available:!simulated,enabled,apiKey:upstreamOptions?.apiKey ?? process.env.FOLD_UPSTREAM_API_KEY
+  });
+  const inventory=supplierInventory(db,{settings:stockConfig.current,
     fetchImpl:upstreamOptions?.stockFetchImpl ?? (simulated?null:globalThis.fetch)});
   const goods=catalog(db,{sandbox:sandbox||!!alipay,inventory});
   const contact=contactSettings(db,goods);
@@ -302,6 +307,20 @@ function createShop({filename,sandbox=false,alipay,alipaySandboxCheckout=false,t
     }
     const record=/^\/api\/staff\/upstream\/purchases\/(\d+)$/.exec(p);
     if (isGet && record) return response(res,archive.detail(need(operators),Number(record[1])));
+    if (p==='/api/staff/upstream/stock/settings') {
+      if (isGet) {need(['owner']);return response(res,stockConfig.display(inventory.status()));}
+      if (isPut) {
+        await authorizedBody(['owner'],(actor,input)=>stockConfig.save(actor,input,goods.audit));
+        return response(res,stockConfig.display(inventory.status()));
+      }
+    }
+    if (isPost && p==='/api/staff/upstream/stock/settings/check') {
+      need(['owner']);
+      stockConfig.requireAvailable();
+      await inventory.refresh({force:true,allowUnmapped:true});
+      need(['owner']);
+      return response(res,stockConfig.display(inventory.status()));
+    }
     if ((isGet && p==='/api/staff/upstream/stock') || (isPost && p==='/api/staff/upstream/stock/refresh')) {
       need(operators);
       await inventory.refresh({force:isPost});
