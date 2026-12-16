@@ -138,10 +138,14 @@ function openStore(filename=process.env.FOLD_DB || defaultPath) {
     }
     if (version===18) {
       db.exec(readFileSync(path.join(__dirname,'019-purchase-notice.sql'),'utf8'));
-      db.exec('PRAGMA user_version=19');
       version=19;
     }
-    if (version!==19) throw new Error('Unsupported database schema version '+version);
+    if (version===19) {
+      db.exec(readFileSync(path.join(__dirname,'020-pickup-revocations.sql'),'utf8'));
+      db.exec('PRAGMA user_version=20');
+      version=20;
+    }
+    if (version!==20) throw new Error('Unsupported database schema version '+version);
   });
   return connection;
 }

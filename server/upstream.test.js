@@ -67,7 +67,7 @@ async function purchaseMappedOrder(client) {
   const checkout=(await client('/api/checkout','POST',{buyerId:buyer.id,productId:product.id})).data;
   const paid=await client('/api/purchases','POST',{requestId:checkout.requestId,productId:product.id,
     sku:product.variants[0].id,quantity:2,revision:checkout.product.revision,amountCents:2000,answers:{}});
-  return {product:checkout.product,paid};
+  return {product:checkout.product,paid,requestId:checkout.requestId};
 }
 
 test('paid order issues a one-time pickup code and only redemption queues mocked upstream purchase',async t=>{
@@ -261,6 +261,103 @@ test('confirmed idempotency permits a transient retry with the original key, the
   assert.equal(calls[0][1].headers['idempotency-key'],calls[1][1].headers['idempotency-key']);
   assert.equal(calls[0][1].body,calls[1][1].body);
   assert.equal(shop.db.get("SELECT count(*) AS n FROM wallet_entries WHERE kind='purchase' AND ref=?",number).n,1);
+});
+
+test('authorized staff revoke a failed retry once and retain the verified-refund workflow',async t=>{
+  const {shop,client,calls}=await start(t,{purchaseMode:'live',retrySafe:true,
+    fetchImpl:async()=>Response.json({error:'fixture timeout'},{status:503})});
+  const owner=client(),operations=client(),buyer=client();
+  await shop.users.create('RevokeOwner','fixtures-demo','owner');
+  await shop.users.create('RevokeOps','fixtures-demo','operations');
+  const login=(caller,username)=>caller('/api/session/login','POST',{username,password:'fixtures-demo'});
+  await login(owner,'RevokeOwner');
+  const {paid,product,requestId}=await purchaseMappedOrder(owner);
+  const {number,pickupCode}=paid.data;
+  const revokePath='/api/staff/upstream/orders/'+number+'/revoke-code';
+  const reason='已记录失败原因，暂停旧码';
+  await login(owner,'RevokeOwner');
+  await login(operations,'RevokeOps');
+  await login(buyer,'UpstreamBuyer');
+  assert.equal((await buyer(revokePath,'POST',{reason})).status,403);
+  assert.equal((await owner(revokePath,'POST',{reason})).status,409);
+  await buyer('/api/pickup/redeem','POST',{code:pickupCode});
+  assert.equal((await owner(revokePath,'POST',{reason})).status,409);
+  assert.equal((await shop.upstream.runOne()).state,'queued');
+  assert.equal((await owner(revokePath,'POST',{reason:' '})).status,400);
+  const results=await Promise.all([owner(revokePath,'POST',{reason}),operations(revokePath,'POST',{reason})]);
+  assert.deepEqual(results.map(result=>result.status),[200,200]);
+  assert.equal(results.filter(result=>result.data.replayed).length,1);
+  const revokedAt=results[0].data.pickupRevokedAt;
+  assert.equal(results[1].data.pickupRevokedAt,revokedAt);
+  assert.ok(Number.isSafeInteger(revokedAt));
+  const job=shop.upstream.jobs(number)[0];
+  assert.equal(job.state,'review');
+  assert.equal(job.pickupRevokedAt,revokedAt);
+  assert.equal(job.attempts,1);
+  assert.equal(job.errorCode,'upstream_http_transient');
+  assert.throws(()=>shop.db.run("UPDATE upstream_purchase_jobs SET state='queued' WHERE order_id=?",number),/pickup code revoked/);
+  assert.equal(await shop.upstream.runOne(),null);
+  assert.equal(calls.length,1);
+  for (const route of ['status','redeem']) {
+    const result=await buyer('/api/pickup/'+route,'POST',{code:pickupCode});
+    assert.deepEqual(result.data,{number,state:'revoked'});
+  }
+  const record=await buyer('/api/orders/purchase/'+number);
+  assert.equal(record.data.summary.status,'review');
+  assert.equal(record.data.snapshot.pickup,undefined);
+  assert.equal(record.data.snapshot.pickupRevokedAt,revokedAt);
+  assert.ok(!JSON.stringify(record.data).includes(reason));
+  const replay=await buyer('/api/purchases','POST',{requestId,productId:product.id,sku:product.variants[0].id,
+    quantity:2,revision:product.revision,amountCents:2000,answers:{}});
+  assert.deepEqual(replay.data,{number});
+  assert.equal((await buyer('/api/wallet')).data.balanceCents,3000);
+  const logs=shop.db.all("SELECT actor_id,created_at,details FROM audit_log WHERE action='upstream.pickup_revoked' AND subject=?",number);
+  assert.equal(logs.length,1);
+  assert.ok(logs[0].actor_id && logs[0].created_at);
+  assert.equal(JSON.parse(logs[0].details).reason,reason);
+  const refundPath='/api/staff/orders/purchase/'+number+'/refund';
+  assert.equal((await owner(refundPath,'POST',{reason:'退额'})).data.code,'refund_confirmation_required');
+  assert.equal((await owner(refundPath,'POST',{reason:'核实上游未成交',confirmedNotPurchased:true})).status,200);
+  assert.equal((await buyer('/api/wallet')).data.balanceCents,5000);
+  assert.deepEqual(shop.upstream.status(pickupCode),{number,state:'refunded'});
+});
+
+test('revocation waits for an in-flight attempt and keeps certified manual goods behind buyer login',async t=>{
+  const started=Promise.withResolvers(),finish=Promise.withResolvers();
+  const {shop,client,calls}=await start(t,{purchaseMode:'live',fetchImpl:async()=>{
+    started.resolve();
+    return finish.promise;
+  }});
+  const owner=client(),buyer=client();
+  await shop.users.create('RevokeReview','fixtures-demo','owner');
+  const login=(caller,username)=>caller('/api/session/login','POST',{username,password:'fixtures-demo'});
+  await login(owner,'RevokeReview');
+  const {paid}=await purchaseMappedOrder(owner);
+  const {number,pickupCode}=paid.data;
+  await login(owner,'RevokeReview');
+  await login(buyer,'UpstreamBuyer');
+  await buyer('/api/pickup/redeem','POST',{code:pickupCode});
+  const revokePath='/api/staff/upstream/orders/'+number+'/revoke-code';
+  const active=shop.upstream.runOne();
+  try {
+    await Promise.race([started.promise,active.then(()=>assert.fail('Expected a processing job'))]);
+    assert.equal((await owner(revokePath,'POST',{reason:'作废申请'})).status,409);
+  } finally {
+    finish.resolve(Response.json({...validResult,items:[]}));
+  }
+  assert.equal((await active).state,'review');
+  assert.equal((await owner(revokePath,'POST',{reason:'停止使用原码'})).status,200);
+  assert.equal((await owner('/api/staff/upstream/orders/'+number+'/resolve','POST',{
+    confirmedPurchase:true,result:validResult,note:'已核实完整出货'
+  })).status,200);
+  const detail=(await buyer('/api/orders/purchase/'+number)).data;
+  assert.equal(detail.summary.status,'delivered');
+  assert.equal(detail.snapshot.pickup,undefined);
+  assert.match(JSON.stringify(detail.snapshot.fulfillment.rows),/CHECKED-01/);
+  const publicView=await client()('/api/pickup/status','POST',{code:pickupCode});
+  assert.deepEqual(publicView.data,{number,state:'revoked'});
+  assert.equal((await client()('/api/orders/purchase/'+number)).status,401);
+  assert.equal(calls.length,1);
 });
 
 test('merchant can find a pending review beyond the default 100 jobs by order number',async t=>{

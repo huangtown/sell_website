@@ -14,6 +14,7 @@ const fulfilled=(detail=false)=>`SELECT o.id,u.id AS owner,u.username AS buyer,o
       WHEN j.state='queued' THEN 'processing' ELSE j.state END AS status
  ${detail?`,o.snapshot,j.completed_at,j.result,j.last_error,f.created_at AS refunded_at,
  f.adjustment_id,f.reason AS refund_reason,f.confirmed_not_purchased,
+ (SELECT created_at FROM pickup_revocations WHERE order_id=o.id) AS pickup_revoked_at,
  (SELECT username FROM users WHERE id=f.actor_id) AS refunded_by,
  CASE WHEN EXISTS (SELECT 1 FROM pickup_codes c WHERE c.order_id=o.id) THEN 'upstream'
       ELSE COALESCE(json_extract(j.reserved,'$.provider'),'local') END AS provider`:''}
@@ -67,7 +68,8 @@ function orderReads(db,catalog,upstream) {
       snapshot={paidAt:row.paid_at,providerRef:row.provider_ref};
     } else {
       snapshot=decode(row.snapshot);
-      if (!merchant && row.status!=='refunded') {
+      if (row.pickup_revoked_at!=null) snapshot.pickupRevokedAt=row.pickup_revoked_at;
+      if (!merchant && row.status!=='refunded' && row.pickup_revoked_at==null) {
         const pickup=upstream?.pickupForOrder(number);
         if (pickup) snapshot.pickup=pickup;
       }

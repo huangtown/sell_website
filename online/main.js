@@ -539,6 +539,7 @@
     const deadline=()=>AbortSignal.any([controller.signal,AbortSignal.timeout(8000)]);
     const transient=error=>!error.status || [408,429].includes(error.status) || error.status>=500;
     let timer,previous,seen=false,running=false,done=false,retryDelay=1000;
+    let readOrder=true,canRefreshPickup=false,pollDelay=0;
     dispose=()=>{clearTimeout(timer);controller.abort();};
     function retryLater() {
       timer=setTimeout(refresh,retryDelay);
@@ -553,8 +554,14 @@
       root.prepend(message);
     }
     function display(order) {
-      // A pickup code is ready to use even while fulfillment awaits redemption.
-      const status=order.pickup?'pickup-code':order.fulfillment.status;
+      const fulfillment=order.fulfillment?.status;
+      const revoked=order.pickupRevokedAt!=null && !['delivered','refunded'].includes(fulfillment);
+      const pickupState=order.pickup?.state;
+      canRefreshPickup=revoked || Boolean(order.pickup && pickupState!=='succeeded');
+      const waitingForReview=revoked || (order.fulfillment?.provider==='upstream' &&
+        ['queued','processing','review','failed'].includes(pickupState));
+      pollDelay=waitingForReview?5000:!order.pickup && fulfillment==='processing'?800:0;
+      const status=order.pickup?'pickup-code:'+pickupState:revoked?'pickup-revoked':fulfillment;
       if (status===previous) return;
       const failed=status==='failed';
       FoldDeliveryView.render(root,{order:failed?{...order,fulfillment:{status:'processing'}}:order,metadata,
@@ -568,7 +575,7 @@
       clearTimeout(timer);
       running=true;
       try {
-        if (!previous || previous==='processing') {
+        if (readOrder) {
           const data=await call('/orders/purchase/'+ref,'GET',undefined,deadline());
           if (!active()) return;
           root.querySelector('.delivery-connection')?.remove();
@@ -578,13 +585,14 @@
             onError('商品交付',{message:'无法显示订单，请重新读取或到订单中心查看。'});
             return;
           }
+          readOrder=pollDelay>0;
         }
         if (!seen) {
           try {await call('/purchases/'+ref+'/seen','POST',{},deadline());seen=true;}
           catch(error) {if (!transient(error)) seen=true;}
         }
         if (!active()) return;
-        if (previous==='processing') {retryDelay=1000;timer=setTimeout(refresh,800);}
+        if (pollDelay) {retryDelay=1000;timer=setTimeout(refresh,pollDelay);}
         else if (!seen) retryLater();
         else done=true;
       } catch(error) {
@@ -598,6 +606,12 @@
       } finally {running=false;}
     }
     window.addEventListener('online',refresh,{signal:controller.signal});
+    window.addEventListener('focus',()=>{
+      if (!canRefreshPickup || !active() || running) return;
+      readOrder=true;
+      done=false;
+      void refresh();
+    },{signal:controller.signal});
     await refresh();
   }
   async function recharge(number,mark) {

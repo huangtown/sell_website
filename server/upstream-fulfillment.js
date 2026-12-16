@@ -27,6 +27,7 @@ function upstreamFulfillment(db,catalog,{
   activePickupSecretVersion,
   inventory,
   apiKey=process.env.FOLD_UPSTREAM_API_KEY,
+  idempotencyPrefix='fold',
   purchaseMode=configuredPurchaseMode(),
   requireWorker=purchaseMode==='live',
   fetchImpl=globalThis.fetch,
@@ -72,7 +73,7 @@ function upstreamFulfillment(db,catalog,{
   }
 
   function idempotencyKey(orderNumber) {
-    return 'fold_'+hash('upstream-purchase:'+orderNumber);
+    return idempotencyPrefix+'_'+hash('upstream-purchase:'+orderNumber);
   }
 
   function products(productId) {
@@ -100,12 +101,13 @@ function upstreamFulfillment(db,catalog,{
     return db.all(`SELECT j.order_id AS number,CASE WHEN r.order_id IS NULL THEN j.state ELSE 'refunded' END AS state,
       (r.order_id IS NULL AND j.state='queued' AND c.purchase_account IS NOT ?) AS accountBlocked,
       j.resolution,j.attempts,j.error_code AS errorCode,j.evidence,${lastReference} AS purchaseReference,j.started_at AS startedAt,
-      j.completed_at AS completedAt,c.idempotency_key AS requestKey,
+      j.completed_at AS completedAt,c.idempotency_key AS requestKey,v.created_at AS pickupRevokedAt,
       o.created_at AS date,u.username AS buyer,json_extract(o.snapshot,'$.title') AS title,
       json_extract(o.snapshot,'$.variantName') AS variant,c.quantity,c.upstream_product_id AS upstreamProductId
       FROM upstream_purchase_jobs j JOIN orders o ON o.id=j.order_id
       JOIN users u ON u.id=o.user_id JOIN pickup_codes c ON c.order_id=j.order_id
       LEFT JOIN order_refunds r ON r.order_id=j.order_id
+      LEFT JOIN pickup_revocations v ON v.order_id=j.order_id
       ${number?`WHERE j.order_id=? COLLATE NOCASE OR EXISTS (SELECT 1 FROM upstream_archive_lookup a WHERE a.order_id=j.order_id
         AND (a.resolved_reference=? COLLATE NOCASE OR a.legacy_reference=? COLLATE NOCASE))`:''}
       ORDER BY (r.order_id IS NULL AND j.state='review') DESC,accountBlocked DESC,o.created_at DESC,j.order_id DESC LIMIT 100`,
@@ -185,6 +187,7 @@ function upstreamFulfillment(db,catalog,{
   function pickupForOrder(orderNumber) {
     const row=db.get(`SELECT c.*,j.state AS job_state FROM pickup_codes c
       LEFT JOIN upstream_purchase_jobs j ON j.order_id=c.order_id WHERE c.order_id=?
+      AND NOT EXISTS(SELECT 1 FROM pickup_revocations WHERE order_id=c.order_id)
       AND NOT EXISTS(SELECT 1 FROM order_refunds WHERE order_id=c.order_id)`,orderNumber);
     if (!row) return null;
     const code=pickupCode(orderNumber,row.secret_version);
@@ -194,11 +197,14 @@ function upstreamFulfillment(db,catalog,{
 
   function status(code) {
     const normalized=rules.text(code,'提货码',100);
-    const row=db.get(`SELECT c.order_id,c.redeemed_at,j.state,j.response_json,r.order_id AS refunded FROM pickup_codes c
+    const row=db.get(`SELECT c.order_id,c.redeemed_at,j.state,j.response_json,
+      r.order_id AS refunded,v.order_id AS revoked FROM pickup_codes c
       LEFT JOIN upstream_purchase_jobs j ON j.order_id=c.order_id
-      LEFT JOIN order_refunds r ON r.order_id=c.order_id WHERE c.code_hash=?`,hash(normalized));
+      LEFT JOIN order_refunds r ON r.order_id=c.order_id
+      LEFT JOIN pickup_revocations v ON v.order_id=c.order_id WHERE c.code_hash=?`,hash(normalized));
     requireThat(row,404,'提货码无效或不存在。','pickup_code_invalid');
     if (row.refunded) return {number:row.order_id,state:'refunded'};
+    if (row.revoked) return {number:row.order_id,state:'revoked'};
     const state=row.redeemed_at?row.state || 'queued':'issued';
     return {number:row.order_id,state,...(state==='succeeded'?{result:customerResult(decode(row.response_json))}:{})};
   }
@@ -207,10 +213,13 @@ function upstreamFulfillment(db,catalog,{
     const normalized=rules.text(code,'提货码',100);
     const codeHash=hash(normalized);
     return db.transaction(()=>{
-      const row=db.get(`SELECT c.*,j.state AS job_state FROM pickup_codes c
-        LEFT JOIN upstream_purchase_jobs j ON j.order_id=c.order_id WHERE c.code_hash=?`,codeHash);
+      const row=db.get(`SELECT c.*,j.state AS job_state,r.order_id AS refunded,v.order_id AS revoked FROM pickup_codes c
+        LEFT JOIN upstream_purchase_jobs j ON j.order_id=c.order_id
+        LEFT JOIN order_refunds r ON r.order_id=c.order_id
+        LEFT JOIN pickup_revocations v ON v.order_id=c.order_id WHERE c.code_hash=?`,codeHash);
       requireThat(row,404,'提货码无效或不存在。','pickup_code_invalid');
-      if (db.get('SELECT 1 FROM order_refunds WHERE order_id=?',row.order_id)) return {number:row.order_id,state:'refunded'};
+      if (row.refunded) return {number:row.order_id,state:'refunded'};
+      if (row.revoked) return {number:row.order_id,state:'revoked'};
       if (row.redeemed_at) return {number:row.order_id,state:row.job_state || 'queued'};
       const timestamp=now();
       const claimed=db.run('UPDATE pickup_codes SET redeemed_at=? WHERE code_hash=? AND redeemed_at IS NULL',timestamp,codeHash);
@@ -230,6 +239,33 @@ function upstreamFulfillment(db,catalog,{
       catalog.audit(null,'upstream.purchase_queued',row.order_id,{quantity:row.quantity,
         upstreamProductId:row.upstream_product_id,source:'customer_redemption'});
       return {number:row.order_id,state:'queued'};
+    });
+  }
+
+  function revokeCode(actor,orderNumber,input) {
+    requireThat(['owner','operations'].includes(actor?.role),403,'仅店主或运营可作废提货码。');
+    const number=rules.text(orderNumber,'订单号',120);
+    const reason=rules.text(input?.reason,'作废原因',500);
+    return db.transaction(()=>{
+      requireThat(db.get('SELECT 1 FROM users WHERE id=? AND role=? AND enabled=1 AND setup_pending=0',actor.id,actor.role),
+        403,'当前账户的操作权限已变更，请重新登录。');
+      const prior=db.get('SELECT created_at AS pickupRevokedAt FROM pickup_revocations WHERE order_id=?',number);
+      if (prior) return {number,state:'revoked',...prior,replayed:true};
+      const job=db.get(`SELECT p.state,p.attempts FROM upstream_purchase_jobs p
+        JOIN pickup_codes c ON c.order_id=p.order_id
+        JOIN delivery_jobs d ON d.order_id=p.order_id
+        WHERE p.order_id=? AND c.redeemed_at IS NOT NULL AND d.state<>'delivered' AND d.result IS NULL
+          AND NOT EXISTS(SELECT 1 FROM order_refunds WHERE order_id=p.order_id)
+          AND (p.state IN ('review','failed') OR (p.state='queued' AND p.attempts>0))`,number);
+      requireThat(job,409,'仅可作废提货失败或待核对订单的提货码，请刷新任务后重试。','pickup_not_revocable');
+      const pickupRevokedAt=now();
+      if (job.state!=='review') {
+        db.run("UPDATE upstream_purchase_jobs SET state='review',completed_at=? WHERE order_id=?",pickupRevokedAt,number);
+        db.run("UPDATE delivery_jobs SET state='failed',last_error='上游结果待核对。' WHERE order_id=?",number);
+      }
+      db.run('INSERT INTO pickup_revocations(order_id,actor_id,reason,created_at) VALUES(?,?,?,?)',number,actor.id,reason,pickupRevokedAt);
+      catalog.audit(actor,'upstream.pickup_revoked',number,{reason,previousState:job.state,attempts:job.attempts});
+      return {number,state:'revoked',pickupRevokedAt};
     });
   }
 
@@ -425,7 +461,7 @@ function upstreamFulfillment(db,catalog,{
     }
   }
 
-  return {ready,pickupKeyReady,mode,products,jobs,setProduct,issueForOrder,pickupForOrder,status,redeem,holdForReview,resolveReview,runOne,health,
+  return {ready,pickupKeyReady,mode,products,jobs,setProduct,issueForOrder,pickupForOrder,status,redeem,revokeCode,holdForReview,resolveReview,runOne,health,
     ...upstreamStock(db,catalog,inventory)};
 }
 
@@ -435,7 +471,7 @@ function managedUpstream(db,catalog,settings,options={}) {
     const configuration=settings.current();
     if (configuration!==loaded) {
       service=upstreamFulfillment(db,catalog,{...options,purchaseMode:configuration.mode,
-        apiKey:configuration.apiKey,retrySafe:configuration.retrySafe});
+        apiKey:configuration.apiKey,retrySafe:configuration.retrySafe,idempotencyPrefix:configuration.idempotencyPrefix});
       loaded=configuration;
     }
     return service;

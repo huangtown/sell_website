@@ -46,6 +46,8 @@ function legacy(t) {
     beforeOrderCodes();
     load('018-order-codes.sql');
     indexOrderCodes(adapter);
+    load('019-purchase-notice.sql');
+    load('020-pickup-revocations.sql');
   });
   return {adapter,order,migrate};
 }
@@ -106,9 +108,11 @@ test('upgrade never infers a legacy account from the worker that starts first',a
   assert.equal(await service.runOne(),null);
   const job=service.jobs('WAITING')[0];
   assert.equal(job.attempts,1);
+  assert.equal(job.pickupRevokedAt,null);
   assert.equal(job.evidence.purchaseReference,'demo');
   assert.equal(job.errorCode,'upstream_account_unverified');
   assert.equal(adapter.get("SELECT count(*) AS n FROM audit_log WHERE action='upstream.purchase_review'").n,2);
+  assert.equal(adapter.get('SELECT count(*) AS n FROM pickup_revocations').n,0);
   assert.equal(adapter.get('PRAGMA foreign_key_check'),undefined);
 });
 

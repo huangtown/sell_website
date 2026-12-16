@@ -159,3 +159,40 @@ test('inventory uses the current saved purchase key when no separate stock key i
   assert.deepEqual(stockRequests,[keys.first,keys.second]);
   assert.deepEqual(requests,[]);
 });
+
+test('a configurable idempotency prefix leaves prior orders and their retries unchanged',async t=>{
+  let attempts=0;
+  const {shop,save,buy,requests}=await fixture(t,{send:result=>
+    ++attempts===1?Response.json({error:'temporary fixture failure'},{status:503}):result()});
+  const prefix='seller-stock-v1';
+  const first=await save(0,'live',{apiKey:keys.first,retrySafe:true,idempotencyPrefix:prefix});
+  assert.equal(first.idempotencyPrefixConfigured,true);
+  assert.match(first.keyPreview,/^fixt.+nt-A$/);
+  assert.match(first.idempotencyKeyPreview,/^sell.+k-v1$/);
+  assert.ok(!JSON.stringify(first).includes(keys.first));
+  assert.ok(!JSON.stringify(first).includes(prefix));
+  shop.upstream.health.heartbeat();
+  const old=buy();
+  shop.upstream.redeem(old.pickupCode);
+  assert.equal((await shop.upstream.runOne()).state,'queued');
+  const rejected=await save(1,'live',{retrySafe:true,idempotencyPrefix:'bad prefix containing spaces'},400);
+  assert.equal(rejected.code,'purchase_idempotency_prefix_invalid');
+  await save(1,'live',{retrySafe:true,idempotencyPrefix:'seller-stock-v2'});
+  shop.db.run('UPDATE upstream_purchase_jobs SET run_after=0 WHERE order_id=?',old.number);
+  assert.equal((await shop.upstream.runOne()).state,'succeeded');
+  assert.match(requests[0].requestKey,/^seller-stock-v1_[0-9a-f]{64}$/);
+  assert.equal(requests[1].requestKey,requests[0].requestKey);
+
+  const newer=buy();
+  shop.upstream.redeem(newer.pickupCode);
+  assert.equal((await shop.upstream.runOne()).state,'succeeded');
+  assert.match(requests[2].requestKey,/^seller-stock-v2_[0-9a-f]{64}$/);
+  assert.notEqual(requests[2].requestKey,requests[0].requestKey);
+  const restored=await save(2,'live',{retrySafe:true,resetIdempotencyPrefix:true});
+  assert.equal(restored.idempotencyPrefixConfigured,false);
+  const standard=buy();
+  shop.upstream.redeem(standard.pickupCode);
+  assert.equal((await shop.upstream.runOne()).state,'succeeded');
+  assert.match(requests[3].requestKey,/^fold_[0-9a-f]{64}$/);
+  assert.doesNotMatch(JSON.stringify(shop.db.all("SELECT details FROM audit_log WHERE action='store.purchase_settings'")),/seller-stock-v[12]/);
+});

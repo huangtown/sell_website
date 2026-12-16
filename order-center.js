@@ -25,7 +25,8 @@ window.FoldOrderCenter = (() => {
   function deliveryMessage(status,order,merchant,canOperate) {
     if (status==='refunded') return '订单已取消，原提货码已作废。款项已退回店内余额。';
     if (status==='review') {
-      if (!merchant) return '已付款，提货结果待商家核对。请勿重复下单，如需帮助请联系客服。';
+      if (!merchant) return order.pickupRevokedAt!=null?'原提货码已作废，订单仍在核对中。如需帮助请联系客服。':
+        '已付款，提货结果待商家核对。请勿重复下单，如需帮助请联系客服。';
       return canOperate ? '请到「商家工作台 → 上游提货」按订单号核对，确认采购成功后再录入核对结果。请勿重复采购。' :
         '请将订单号交给店主或运营核对上游采购结果。';
     }
@@ -103,6 +104,7 @@ window.FoldOrderCenter = (() => {
         if (s.refund.reason) pair(list,'内部记录',s.refund.reason);
       }
       if (s.fulfillment?.completedAt) pair(list,'交付时间',fmt(s.fulfillment.completedAt));
+      if (s.pickupRevokedAt!=null) pair(list,'提货码作废时间',fmt(s.pickupRevokedAt));
     } else {
       pair(list,'充值渠道',r.method);
       if (typeof record.demo==='boolean') pair(list,'收款入口',record.demo?'内置演示码':record.sandboxProvider?'支付宝官方沙箱':'商家上传');

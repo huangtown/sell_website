@@ -431,6 +431,12 @@ window.FoldOnlineMerchant = (() => {
               <p class="om-muted" id="purchase-key-hint">留空保留当前密钥。已付款订单绑定原采购账户，更换密钥后可能暂停处理。</p>
               <label class="on-field on-check" id="purchase-key-clear" hidden><input type="checkbox" name="clearApiKey">
                 移除已保存的密钥，恢复使用服务器配置</label>
+              <label class="on-field">Idempotency-Key 前缀<input type="text" name="idempotencyPrefix" maxlength="24"
+                pattern="[A-Za-z0-9_\\-]{1,24}" placeholder="例如 CodingGreat" autocomplete="off" spellcheck="false"
+                autocapitalize="none" aria-describedby="purchase-idempotency-hint"></label>
+              <p class="om-muted" id="purchase-idempotency-hint">可填 1–24 个英文字母、数字、下划线或连字符，留空保留当前前缀。系统为每笔新订单附加唯一后缀，既有订单沿用原有请求标识。</p>
+              <label class="on-field on-check" id="purchase-idempotency-reset" hidden><input type="checkbox" name="resetIdempotencyPrefix">
+                恢复默认 Idempotency-Key 前缀</label>
               <label class="on-field">临时故障重试<select name="retrySafe" aria-describedby="purchase-retry-hint">
                 <option value="default">使用服务器默认值</option>
                 <option value="off">转人工核对</option>
@@ -446,6 +452,7 @@ window.FoldOnlineMerchant = (() => {
             <dl aria-live="polite">
               <div><dt>采购模式</dt><dd data-purchase-setting="mode"></dd></div>
               <div><dt>采购密钥</dt><dd data-purchase-setting="key"></dd></div>
+              <div><dt>幂等键前缀</dt><dd data-purchase-setting="idempotency"></dd></div>
               <div><dt>提货码签名</dt><dd data-purchase-setting="signing"></dd></div>
               <div><dt>临时故障</dt><dd data-purchase-setting="retry"></dd></div>
               <div><dt>提货进程</dt><dd data-purchase-setting="worker"></dd></div>
@@ -462,21 +469,25 @@ window.FoldOnlineMerchant = (() => {
       view.querySelector('#back-to-upstream').onclick=()=>choose('upstream');
       view.querySelector('#open-inventory-settings').onclick=()=>choose('stock-settings');
       const form=view.querySelector('#purchase-settings'),fields=form.querySelector('fieldset');
-      const {mode,retrySafe,apiKey,clearApiKey}=form.elements;
+      const {mode,retrySafe,apiKey,clearApiKey,idempotencyPrefix,resetIdempotencyPrefix}=form.elements;
       const remove=form.querySelector('#purchase-key-clear'),result=form.querySelector('#purchase-settings-result');
+      const resetPrefix=form.querySelector('#purchase-idempotency-reset');
       const refresh=view.querySelector('#refresh-purchase-settings'),status=view.querySelector('#purchase-status-result');
       const display=name=>view.querySelector(`[data-purchase-setting="${name}"]`);
       let current=settings,busy=false;
       function controls() {
         fields.disabled=busy || !current.available;
         apiKey.disabled=clearApiKey.checked;
+        idempotencyPrefix.disabled=resetIdempotencyPrefix.checked;
         refresh.disabled=busy;
       }
       function paint() {
         const worker=current.health;
         display('mode').textContent=modes[current.mode] || '—';
-        display('key').textContent=keySources[current.keySource] || '未配置';
+        display('key').textContent=[keySources[current.keySource] || '未配置',current.keyPreview].filter(Boolean).join(' · ');
         display('key').dataset.warning=String(current.mode==='live' && !['environment','saved'].includes(current.keySource));
+        display('idempotency').textContent=[current.idempotencyPrefixConfigured?'自定义前缀':'默认前缀',
+          current.idempotencyKeyPreview].filter(Boolean).join(' · ');
         display('signing').textContent=current.pickupKeyReady?'已配置':'请检查服务器的提货码签名密钥';
         display('signing').dataset.warning=String(current.mode==='live' && !current.pickupKeyReady);
         display('retry').textContent=current.retrySafe?'可按原幂等键重试':'转人工核对';
@@ -492,6 +503,9 @@ window.FoldOnlineMerchant = (() => {
         apiKey.value='';
         clearApiKey.checked=false;
         remove.hidden=!['saved','unavailable'].includes(current.keySource);
+        idempotencyPrefix.value='';
+        resetIdempotencyPrefix.checked=false;
+        resetPrefix.hidden=!current.idempotencyPrefixConfigured;
         paint();
       }
       function feedback(target,message,warning=false) {
@@ -499,6 +513,7 @@ window.FoldOnlineMerchant = (() => {
         target.dataset.warning=String(warning);
       }
       clearApiKey.onchange=controls;
+      resetIdempotencyPrefix.onchange=controls;
       resetForm();
       if (!current.available) feedback(result,'当前运行模式下仅可查看采购状态。');
       form.onsubmit=async event=>{
@@ -508,6 +523,8 @@ window.FoldOnlineMerchant = (() => {
           retrySafe:retrySafe.value==='default'?null:retrySafe.value==='on'};
         if (clearApiKey.checked) next.clearApiKey=true;
         else if (apiKey.value.trim()) next.apiKey=apiKey.value.trim();
+        if (resetIdempotencyPrefix.checked) next.resetIdempotencyPrefix=true;
+        else if (idempotencyPrefix.value) next.idempotencyPrefix=idempotencyPrefix.value;
         busy=true;
         controls();
         feedback(status,'');
@@ -544,6 +561,9 @@ window.FoldOnlineMerchant = (() => {
     }
     function showUpstream(settings,number) {
       drawHealth(settings.health);
+      const stamp=ms=>Number.isFinite(ms)?new Date(ms).toLocaleString('zh-CN',{hour12:false}):'';
+      const canRevoke=job=>job.pickupRevokedAt==null &&
+        (['review','failed'].includes(job.state) || job.state==='queued' && job.attempts>0);
       const jobStates={queued:'排队中',processing:'处理中',succeeded:'已完成',failed:'失败',review:'待核对',refunded:'已退回余额'};
       const problems={worker_interrupted:'工作进程中断',upstream_product_mismatch:'商品 ID 缺失或不符',
         upstream_private_delivery:'涉及账号认证信息，已停止自动交付',
@@ -586,9 +606,11 @@ window.FoldOnlineMerchant = (() => {
         </form>
         ${settings.jobs.length?`<div class="om-table-wrap"><table class="om-table"><thead><tr><th>订单</th><th>商品</th><th>买家</th><th>状态</th><th>尝试次数</th><th>处理</th></tr></thead><tbody>
           ${settings.jobs.map(job=>`<tr><td>${escape(job.number)}${job.purchaseReference!=null?'<small>上游单号 '+escape(job.purchaseReference)+'</small>':''}</td><td>${escape(job.title)} · ${escape(job.variant)} × ${job.quantity}</td>
-          <td>${escape(job.buyer)}</td><td>${job.accountBlocked?'采购暂停 · 账户不符':jobStates[job.state] || escape(job.state)}${job.resolution==='manual'?' · 人工核对':''}${Object.hasOwn(problems,job.errorCode)?' · '+problems[job.errorCode]:''}</td><td>${job.attempts}</td>
+          <td>${escape(job.buyer)}</td><td>${job.accountBlocked?'采购暂停 · 账户不符':jobStates[job.state] || escape(job.state)}${job.resolution==='manual'?' · 人工核对':''}${Object.hasOwn(problems,job.errorCode)?' · '+problems[job.errorCode]:''}
+            ${job.pickupRevokedAt!=null?`<small><span class="om-badge">提货码已作废</span> ${escape(stamp(job.pickupRevokedAt))}</small>`:''}</td><td>${job.attempts}</td>
           <td><div class="on-actions">${job.attempts?`<button class="delivery-link" type="button" data-archive="${escape(job.number)}">采购记录</button>`:''}
             ${job.accountBlocked?`<button class="delivery-link" type="button" data-hold="${escape(job.number)}">转人工核对</button>`:''}
+            ${canRevoke(job)?`<button class="delivery-link" type="button" data-revoke-code="${escape(job.number)}">作废提货码</button>`:''}
             ${job.state==='review'?`<button class="delivery-link" type="button" data-review="${escape(job.number)}">录入核对结果</button>`:''}</div></td></tr>`).join('')}</tbody></table></div>`:'<p class="om-muted">暂无提货码兑换任务。</p>'}`;
       view.querySelector('#refresh-upstream').onclick=()=>choose('upstream',number);
       if (owner) {
@@ -599,7 +621,6 @@ window.FoldOnlineMerchant = (() => {
       const reload=view.querySelector('#reload-stock'),stockMode=view.querySelector('#stock-mode');
       const stockIssues={failed:'上游库存查询失败',missing_key:'未配置库存查询密钥',key_unavailable:'已保存的库存查询密钥无法读取',missing:'未查到有效的上游商品库存',
         idle:'等待首次同步',stale:'上游库存已过期'};
-      const stamp=ms=>Number.isFinite(ms)?new Date(ms).toLocaleString('zh-CN',{hour12:false}):'';
       const units=n=>Number.isSafeInteger(n)?n.toLocaleString('zh-CN')+' 份':'—';
       let stockRequest=0,sync=settings.stockSync;
       function drawStock(rows,stockSync=sync) {
@@ -762,6 +783,42 @@ window.FoldOnlineMerchant = (() => {
       view.querySelectorAll('[data-review]').forEach(button=>{
         button.onclick=()=>resolveReview(settings.jobs.find(job=>job.number===button.dataset.review));
       });
+      view.querySelectorAll('[data-revoke-code]').forEach(button=>{
+        button.onclick=()=>revokePickupCode(button.dataset.revokeCode,button);
+      });
+    }
+    function revokePickupCode(number,trigger) {
+      show(`<h2 id="dialog-title">作废提货码</h2>
+        <p>订单 ${escape(number)} 的提货码将永久失效，排队中的自动重试也会停止。订单保留已付款状态。</p>
+        <p class="om-muted">作废后可继续核对采购结果。确认未成交时，店主或财务可在全店订单详情办理退额。</p>
+        <form id="revoke-pickup-code">
+          <label class="on-field">作废原因（内部记录）<textarea name="reason" rows="3" maxlength="500" required></textarea></label>
+          <p role="alert" class="on-error"></p>
+          <div class="on-actions"><button type="button" class="delivery-secondary" data-revoke-cancel>取消</button>
+          <button type="submit" class="delivery-primary">确认作废</button></div>
+        </form>`);
+      const form=dialog.querySelector('#revoke-pickup-code');
+      const submit=form.querySelector('[type=submit]'),error=form.querySelector('[role=alert]');
+      form.querySelector('[data-revoke-cancel]').onclick=()=>dialog.close();
+      form.onsubmit=async event=>{
+        event.preventDefault();
+        if (submit.disabled) return;
+        const reason=form.elements.reason.value.trim();
+        if (!reason) {
+          error.textContent='请填写作废原因。';
+          form.elements.reason.focus();
+          return;
+        }
+        submit.disabled=true;
+        error.textContent='';
+        try {
+          await call('/staff/upstream/orders/'+encodeURIComponent(number)+'/revoke-code','POST',{reason});
+          if (form.isConnected && dialog.open) dialog.close();
+          if (alive() && trigger.isConnected) choose('upstream',number);
+        } catch(problem) {
+          if (form.isConnected) error.textContent=problem.message;
+        } finally {submit.disabled=false;}
+      };
     }
     function resolveReview({number,upstreamProductId,quantity,requestKey,startedAt,errorCode,evidence,purchaseReference}) {
       show(`<h2 id="dialog-title">核对上游采购结果</h2>
@@ -1095,6 +1152,7 @@ window.FoldOnlineMerchant = (() => {
         'payments.channels':'修改验收收款渠道','payments.review':'充值待核对','payments.refund_notice':'收到渠道退款通知',
         'payments.credited':'充值到账','payments.duplicate_receipt':'重复支付通知',
         'upstream.product':'更新商品上游映射','upstream.purchase_queued':'客户兑换提货码',
+        'upstream.pickup_revoked':'作废提货码',
         'upstream.purchase_review':'上游采购待核对','upstream.purchase_review_resolved':'人工确认上游采购',
         'upstream.purchase_succeeded':'上游采购完成','orders.read':'查看订单详情','orders.attachment':'查看订单附件',
         'store.contact':'更新客服设置','store.stock_sync':'更新库存同步设置','store.purchase_settings':'更新上游采购设置',

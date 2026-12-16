@@ -20,6 +20,7 @@
     processing:'正在向上游采购，请保持页面打开或稍后回来查询。',
     succeeded:'采购完成，上游返回数据如下。',
     failed:'提货未完成，请联系客服并提供订单号。',
+    revoked:'提货码已作废。请联系商家并提供订单号，或登录查看处理进度。',
     refunded:'本单已取消，款项已退回店内余额。原提货码已作废。',
     review:'上游结果需要核对，请联系客服并提供订单号。'
   };
@@ -132,8 +133,14 @@
         '模拟提货完成，以下为系统生成的示例数据。':stateText[result.state] || '正在读取提货状态。';
       setStatus(statusText,result.state);
       order.textContent=result.number?'订单号 '+result.number:'';
-      if (result.state==='succeeded') showResult(result.result);
+      if (result.state==='revoked' && result.number) {
+        const link=document.createElement('a');
+        link.href='/#delivery/'+encodeURIComponent(result.number);
+        link.textContent='查看订单';
+        order.append(' · ',link);
+      } else if (result.state==='succeeded') showResult(result.result);
       else if (['queued','processing'].includes(result.state)) timer=setTimeout(readStatus,1800);
+      else if (['review','failed'].includes(result.state)) timer=setTimeout(readStatus,8000);
     } catch(error) {
       if (transient(error)) {
         setStatus('连接暂时中断，正在自动重试。','processing');

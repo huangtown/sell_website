@@ -366,6 +366,9 @@ function createShop({filename,sandbox=false,alipay,alipaySandboxCheckout=false,t
     const upstreamReview=/^\/api\/staff\/upstream\/orders\/(FD-[A-F0-9]{32})\/resolve$/.exec(p);
     if (isPost && upstreamReview) return response(res,await authorizedBody(operators,
       (actor,input)=>upstream.resolveReview(actor,upstreamReview[1],input)));
+    const revokePickup=/^\/api\/staff\/upstream\/orders\/(FD-[A-F0-9]{32})\/revoke-code$/.exec(p);
+    if (isPost && revokePickup) return response(res,await authorizedBody(operators,
+      (actor,input)=>upstream.revokeCode(actor,revokePickup[1],input)));
     if (isPost && p==='/api/pickup/redeem') {
       rateLimit();
       return response(res,upstream.redeem((await body()).code),202);
