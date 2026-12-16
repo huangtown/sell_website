@@ -4,8 +4,8 @@ const assert=require('node:assert/strict');
 const {fetchProducts}=require('./supplier-products');
 
 const apiKey='fixture key ?#&=+/';
-const product=(productId,available)=>({productId,availability:{available,sold:52}});
-const sample={...product('ITEM-A',1),description:'fixture details',price:{amount:75.76,currency:'USD'},
+const product=(productId,available,sold=52)=>({productId,availability:{available,sold}});
+const sample={...product('ITEM-A',10,12),name:'fixture product',description:'fixture details',price:{amount:87.59,currency:'USD'},
   productType:'account',promotions:[],purchaseRequirements:{}};
 const read=data=>fetchProducts({apiKey,fetchImpl:async()=>Response.json(data)});
 const expectFailure=promise=>assert.rejects(promise,error=>{
@@ -33,7 +33,7 @@ test('supplier stock performs a single read-only request and exposes only IDs an
   assert.equal(options.cache,'no-store');
   assert.ok(options.signal instanceof AbortSignal);
   assert.deepEqual(options.headers,{accept:'application/json','content-type':'application/json'});
-  assert.deepEqual(result,new Map([['ITEM-A',1],['ITEM-B',0]]));
+  assert.deepEqual(result,new Map([['ITEM-A',10],['ITEM-B',0]]));
 });
 
 test('duplicate and invalid products never clear valid unrelated counts or become available stock',async()=>{
@@ -43,7 +43,7 @@ test('duplicate and invalid products never clear valid unrelated counts or becom
   for (const [index,invalid] of [null,-1,1.2,'10',true,Number.MAX_SAFE_INTEGER+1,{},[]].entries()) {
     products.push(product('INVALID-'+index,invalid));
   }
-  assert.deepEqual(await read({success:true,products}),new Map([['ITEM-A',1],['UNIQUE',0]]));
+  assert.deepEqual(await read({success:true,products}),new Map([['ITEM-A',10],['UNIQUE',0]]));
   assert.deepEqual(await read({products:[]}),new Map());
 });
 

@@ -73,21 +73,24 @@ async function fixture(t) {
 
 test('catalog and checkout show mapped availability without exposing the supplier list or replacing shop prices',async t=>{
   const {primary,buyer,staff,supplier,requests}=await fixture(t);
+  supplier.respond=()=>Response.json({products:[item(21,'OTHER'),{
+    ...item(10),availability:{available:10,sold:12},productType:'account',promotions:[],purchaseRequirements:{}
+  }]});
   const products=await buyer('/catalog');
   assert.equal(products.length,2);
-  assert.deepEqual(products.flatMap(p=>p.variants.map(v=>v.available)),[3,3,3,3]);
+  assert.deepEqual(products.flatMap(p=>p.variants.map(v=>v.available)),[10,10,10,10]);
   const detail=await buyer('/catalog/'+primary);
   assert.equal(detail.variants[0].stockType,'upstream');
   assert.equal(detail.variants[0].stockStatus,'ready');
   assert.equal(detail.variants[0].priceCents,100);
   const quote=await buyer('/checkout','POST',{buyerId:(await buyer('/wallet')).buyerId,productId:primary});
-  assert.equal(quote.product.variants[1].available,3);
+  assert.equal(quote.product.variants[1].available,10);
   assert.doesNotMatch(JSON.stringify([products,detail,quote]),/PRIVATE-SUPPLIER|upstreamProductId|supplierAvailable|manualAvailable|"sold"/);
   const merchant=await staff(productsPath);
   assert.equal(merchant.stockSync.state,'ready');
   assert.ok(merchant.stockSync.checkedAt>0);
   assert.equal(merchant.stock.length,1);
-  assert.equal(merchant.stock[0].supplierAvailable,3);
+  assert.equal(merchant.stock[0].supplierAvailable,10);
   assert.equal(merchant.stock[0].manualAvailable,null);
   supplier.respond=()=>Response.json({products:[item(1)]});
   const count=requests.length;

@@ -350,8 +350,9 @@ window.FoldOnlineMerchant = (() => {
         const missing=linked && rows.filter(row=>row.stockStatus==='missing').length;
         stockInfo.dataset.warning=String(!!issue || !!missing);
         stockInfo.textContent=linked?[issue || '上游库存已同步',stamp(sync.checkedAt),
-          missing?missing+' 个商品库存缺失，请核对上游商品 ID':'',
-          (issue || missing) && rows.length?'库存异常的商品已暂停下单':''].filter(Boolean).join(' · '):'';
+          missing?missing+' 个商品库存缺失，请核对上游商品 ID 和上游可售数量':'',
+          (issue || missing) && rows.length?'库存异常的商品已暂停下单':''].filter(Boolean).join(' · '):
+          '上游库存同步未启用，当前显示本店手动库存。';
         const group=new Map();
         for (const product of settings.products) for (const variant of product.variants) {
           if (!variant.upstreamProductId) continue;
@@ -469,7 +470,7 @@ window.FoldOnlineMerchant = (() => {
             fields.forEach(field=>{field.value=links.get(field.dataset.sku) || '';});
             const missing=saved.variants.filter(v=>v.enabled && !v.upstreamProductId).length;
             status.textContent=mode.value==='upstream' && missing?'已保存，'+missing+' 个规格未绑定，暂停购买。':'已保存。';
-            if (limits.isConnected) await refreshStock();
+            if (limits.isConnected) await refreshStock(!!sync?.enabled && saved.variants.some(v=>v.upstreamProductId));
           } catch(error) {status.textContent=error.message;}
           finally {form.inert=false;}
         };
