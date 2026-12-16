@@ -8,9 +8,10 @@ window.FoldOnlineMerchant = (() => {
   };
   const split=value=>value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
   const blank=()=>({id:null,name:'',en:'',category:'',format:'',subtitle:'',title:'',tags:[],content:[],fees:[],variants:[],listed:false});
+  const requiredMark=(visible=true)=>`<small class="product-required" aria-hidden="true" ${visible?'':'hidden'}>必填</small>`;
 
   function mount(root,api) {
-    const {account,call,show,dialog,go,logout,escape,back,alive}=api;
+    const {account,call,show,dialog,go,logout,escape,back,alive,renderMerchantCard}=api;
     const owner=account.role==='owner';
     const productsAllowed=owner || account.role==='operations';
     const paymentsAllowed=owner || account.role==='finance';
@@ -80,55 +81,179 @@ window.FoldOnlineMerchant = (() => {
         saveFields:(_,list)=>replace({fields:list}),resetFields:()=>replace({reset:true})});
     }
     function edit(product) {
-      const field=(label,key,required=false)=>`<label class="on-field">${label}<input name="${key}" value="${escape(product[key])}" ${required?'required':''}></label>`;
+      const field=(label,key,{required=false,placeholder=''}={})=>`<label class="on-field">${label}${required?requiredMark():''}
+        <input name="${key}" value="${escape(product[key])}" placeholder="${placeholder}" ${required?'required':''}></label>`;
       const area=(label,key,value)=>`<label class="on-field">${label}<textarea name="${key}" rows="3">${escape(value)}</textarea></label>`;
       show(`<h2 id="dialog-title">${product.id?'编辑商品':'新建商品'}</h2>
-        <form id="product-editor"><div class="on-dual">${field('商品名称','name',true)}${field('分类','category',true)}
-        ${field('英文名称','en')}${field('交付格式','format')}${field('商品摘要','subtitle')}${field('订购卡标题','title')}
-        ${area('商品说明（每行一段）','content',product.content.join('\n'))}
-        ${area('商品标签（每行一个）','tags',product.tags.join('\n'))}</div>
-        <h3>商品规格</h3><p class="om-muted">停售规格仍可在「出货库存」中管理。</p>
-        <div id="edit-variants"></div><button type="button" class="delivery-link" id="add-variant">＋ 添加规格</button>
-        <h3>按单费用</h3><div id="edit-fees"></div><button type="button" class="delivery-link" id="add-fee">＋ 添加费用</button>
-        <label class="on-field on-check"><input name="listed" type="checkbox" ${product.listed?'checked':''}> 商品上架（须有在售规格）</label>
-        <p role="alert" class="on-error"></p><button class="delivery-primary" type="submit">保存商品</button></form>`,'on-wide');
-      const form=dialog.querySelector('form');
+        <div class="product-editor-layout" data-mobile-view="form">
+          <div class="product-editor-switch" role="group" aria-label="商品编辑视图">
+            <button type="button" data-editor-view="form" aria-pressed="true" aria-controls="product-editor">填写资料</button>
+            <button type="button" data-editor-view="preview" aria-pressed="false" aria-controls="product-preview">实时预览</button>
+          </div>
+          <form id="product-editor">
+            <p class="om-muted editor-instructions">标有「必填」的项目须填写，其余可留空。</p>
+            <div class="on-dual">
+              ${field('商品名称','name',{required:true})}${field('分类','category',{required:true})}
+              ${field('英文名称','en')}${field('交付格式','format',{placeholder:'例如兑换码、下载链接'})}
+              ${field('商品摘要','subtitle')}${field('订购卡标题','title',{placeholder:'留空时使用商品名称'})}
+              ${area('商品说明（每行一段）','content',product.content.join('\n'))}
+              ${area('商品标签（每行一个）','tags',product.tags.join('\n'))}
+            </div>
+            <h3>商品规格${requiredMark()}</h3>
+            <p class="om-muted">至少保留一个规格，商品售价填写在这里。在售规格必须填写单价。</p>
+            <div id="edit-variants"></div><button type="button" class="delivery-link" id="add-variant">＋ 添加规格</button>
+            <h3>按单费用</h3>
+            <p class="om-muted">有额外费用时再添加。每笔订单只收一次，与购买数量无关。</p>
+            <div id="edit-fees"></div><button type="button" class="delivery-link" id="add-fee">＋ 添加费用</button>
+            <label class="on-field on-check"><input name="listed" type="checkbox" ${product.listed?'checked':''}> 商品上架（须有在售规格）</label>
+            <p role="alert" class="on-error"></p><button class="delivery-primary" type="submit">保存商品</button>
+          </form>
+          <aside id="product-preview" aria-labelledby="product-preview-heading">
+            <header class="product-preview-head">
+              <h3 id="product-preview-heading">买家视角预览</h3>
+              <div class="product-preview-switch" role="group" aria-label="预览卡片">
+                <button type="button" data-preview-card="order" aria-pressed="true" aria-controls="preview-order">订购卡</button>
+                <button type="button" data-preview-card="catalog" aria-pressed="false" aria-controls="preview-catalog">商品目录</button>
+              </div>
+            </header>
+            <div class="product-preview-body">
+              <div id="preview-order">
+                <div data-order-card></div>
+                <label class="shop-field product-preview-spec">商品规格<select data-preview-spec></select></label>
+                <section class="fee-section product-preview-fees" aria-label="费用明细">
+                  <div class="fee-heading"><h3>费用明细</h3><span>按 1 件预览</span></div>
+                  <dl class="fee-lines"></dl>
+                  <div class="checkout-total"><span>应付总价</span><strong></strong></div>
+                </section>
+              </div>
+              <div id="preview-catalog" class="ledger cg-catalog" hidden><div class="ld-detail"></div></div>
+            </div>
+          </aside>
+        </div>`,'on-product-editor');
+      const layout=dialog.querySelector('.product-editor-layout');
+      const form=layout.querySelector('#product-editor');
       const variantList=form.querySelector('#edit-variants'),feeList=form.querySelector('#edit-fees');
+      const preview=layout.querySelector('#product-preview');
+      const order=preview.querySelector('#preview-order'),catalog=preview.querySelector('#preview-catalog');
+      const detail=catalog.querySelector('.ld-detail'),spec=order.querySelector('[data-preview-spec]');
+      const savedVariants=new Map(product.variants.map(v=>[v.id,v]));
+      let previewVariant=null;
+      let previewRows=[];
+
+      function draft() {
+        const input=Object.fromEntries(new FormData(form));
+        input.title=input.title.trim();
+        input.listed=form.elements.listed.checked;
+        input.content=split(input.content);
+        input.tags=split(input.tags);
+        return input;
+      }
+      function priceRows(holder) {
+        return [...holder.children].map(row=>({
+          row,id:row.dataset.id,name:row.querySelector('[data-entry="name"]').value.trim(),
+          amount:row.querySelector('[data-entry="amount"]').value,
+          enabled:row.querySelector('[data-entry="enabled"]')?.checked ?? true
+        }));
+      }
+      function previewCents(value,min) {
+        try {
+          const cents=toCents(value);
+          return Number.isSafeInteger(cents) && cents>=min && cents<=99999999?cents:null;
+        } catch { return null; }
+      }
+      const previewMoney=cents=>cents===null?'—':money(cents);
+      function updatePreview() {
+        const input=draft();
+        const name=input.name.trim();
+        previewRows=priceRows(variantList).filter(v=>v.enabled);
+        const variants=previewRows.map((variant,index)=>{
+          const cents=previewCents(variant.amount,1);
+          return {...savedVariants.get(variant.id),name:variant.name || '规格 '+(index+1),priceCents:cents,price:cents===null?null:cents/100};
+        });
+        const preferred=previewRows.findIndex(v=>v.row===previewVariant);
+        const selected=preferred>=0?preferred:FoldCatalogStock.initial(variants);
+        previewVariant=previewRows[selected]?.row ?? null;
+        const price=variants[selected]?.priceCents ?? null;
+        const fees=priceRows(feeList).map(f=>({name:f.name,cents:previewCents(f.amount,0)}));
+        const total=price===null || fees.some(f=>!f.name || f.cents===null)?null:price+fees.reduce((sum,f)=>sum+f.cents,0);
+
+        const category=input.category.trim();
+        detail.dataset.kind=category;
+        detail.innerHTML=FoldCatalogDetail.render({name,category,subtitle:input.subtitle.trim(),variants},selected,{preview:true});
+        order.querySelector('[data-order-card]').innerHTML=renderMerchantCard({
+          title:input.title || name || '商品名称',content:input.content,tags:[...new Set(input.tags)]
+        });
+        spec.disabled=!variants.length;
+        spec.innerHTML=variants.map((v,i)=>`<option value="${i}">${escape(v.name)} · ${previewMoney(v.priceCents)}</option>`).join('')
+          || '<option>添加在售规格后显示</option>';
+        if (variants.length) spec.value=String(selected);
+        order.querySelector('.fee-lines').innerHTML=`<div><dt>商品小计</dt><dd>${previewMoney(price)}</dd></div>`+
+          (fees.map(f=>`<div><dt>${escape(f.name || '费用名称')}（每单）</dt><dd>${previewMoney(f.cents)}</dd></div>`).join('')
+            || '<div><dt>其他费用</dt><dd>¥0.00</dd></div>');
+        order.querySelector('.checkout-total strong').textContent=previewMoney(total);
+      }
+      const mobileButtons=layout.querySelectorAll('[data-editor-view]');
+      mobileButtons.forEach(button=>{button.onclick=()=>{
+        layout.dataset.mobileView=button.dataset.editorView;
+        mobileButtons.forEach(item=>item.setAttribute('aria-pressed',String(item===button)));
+        dialog.scrollTop=0;
+      };});
+      const cardButtons=preview.querySelectorAll('[data-preview-card]');
+      cardButtons.forEach(button=>{button.onclick=()=>{
+        const isOrder=button.dataset.previewCard==='order';
+        order.hidden=!isOrder;
+        catalog.hidden=isOrder;
+        cardButtons.forEach(item=>item.setAttribute('aria-pressed',String(item===button)));
+      };});
+      spec.onchange=()=>{
+        previewVariant=previewRows[Number(spec.value)]?.row;
+        updatePreview();
+      };
+      detail.onclick=event=>{
+        const option=event.target.closest('[data-option]');
+        if (!option) return;
+        const index=Number(option.dataset.option);
+        previewVariant=previewRows[index]?.row;
+        updatePreview();
+        detail.querySelector(`[data-option="${index}"]`)?.focus({preventScroll:true});
+      };
       const row=(holder,name='',amount='',id,enabled=true)=>{
         const item=document.createElement('div');item.className='on-price-row';item.dataset.id=id ?? '';
         const isVariant=holder===variantList,suffix=isVariant?'规格':'费用';
         const savedSku=isVariant && !!id;
-        item.innerHTML=`<label class="on-field">${suffix}名称<input data-entry="name" value="${escape(name)}" required></label>
-          <label class="on-field">金额（元）<input data-entry="amount" inputmode="decimal" value="${escape(amount)}" ${enabled?'required':''}></label>
+        item.innerHTML=`<label class="on-field">${suffix}名称${requiredMark()}<input data-entry="name" value="${escape(name)}" required></label>
+          <label class="on-field">${isVariant?'单价（元）':'金额（元）'}${requiredMark(enabled)}<input data-entry="amount" inputmode="decimal" value="${escape(amount)}" ${enabled?'required':''}></label>
           ${savedSku?`<label class="on-field on-sku-state"><input type="checkbox" data-entry="enabled" ${enabled?'checked':''}> 在售</label>`:
             `<button type="button" class="delivery-secondary" aria-label="移除此${suffix}">移除</button>`}`;
         if (savedSku) {
           const selling=item.querySelector('[data-entry=enabled]');
-          selling.onchange=()=>{item.querySelector('[data-entry=amount]').required=selling.checked;};
-        } else item.querySelector('button').onclick=()=>item.remove();
+          const price=item.querySelector('[data-entry=amount]');
+          selling.onchange=()=>{
+            price.required=selling.checked;
+            price.closest('label').querySelector('.product-required').hidden=!selling.checked;
+          };
+        } else item.querySelector('button').onclick=()=>{item.remove();updatePreview();};
         holder.append(item);
       };
       product.variants.forEach(v=>row(variantList,v.name,v.priceCents===null?'':(v.priceCents/100).toFixed(2),v.id,v.enabled!==false));
       if (!product.variants.length) row(variantList,'标准版');
       product.fees.forEach(f=>row(feeList,f.name,(f.cents/100).toFixed(2)));
-      form.querySelector('#add-variant').onclick=()=>row(variantList);
-      form.querySelector('#add-fee').onclick=()=>row(feeList);
+      form.querySelector('#add-variant').onclick=()=>{row(variantList);updatePreview();};
+      form.querySelector('#add-fee').onclick=()=>{row(feeList);updatePreview();};
+      form.oninput=updatePreview;
+      updatePreview();
       form.onsubmit=async(event)=>{
         event.preventDefault();
         form.inert=true;
         const error=form.querySelector('.on-error');error.textContent='';
         try {
-          const input=Object.fromEntries(new FormData(form));
-          input.listed=form.elements.listed.checked;
-          input.content=split(input.content);input.tags=split(input.tags);input.revision=product.revision;
-          const parts=holder=>[...holder.children].map(div=>{
-            const enabled=div.querySelector('[data-entry=enabled]')?.checked ?? true;
-            const amount=div.querySelector('[data-entry=amount]').value;
-            return {id:div.dataset.id,name:div.querySelector('[data-entry=name]').value,
-              cents:!enabled && !amount.trim()?null:toCents(amount),enabled};
-          });
-          input.variants=parts(variantList).map(v=>({id:v.id,name:v.name,priceCents:v.cents,enabled:v.enabled}));
-          input.fees=parts(feeList).map(({name,cents})=>({name,cents}));
+          const input=draft();
+          input.revision=product.revision;
+          const variants=priceRows(variantList);
+          if (!variants.length) throw new Error('请至少添加一个商品规格。');
+          input.variants=variants.map(({id,name,enabled,amount})=>({id,name,enabled,
+            priceCents:!enabled && !amount.trim()?null:toCents(amount)}));
+          input.fees=priceRows(feeList).map(({name,amount})=>({name,cents:toCents(amount)}));
           await (product.id?call(itemPath(product),'PUT',input):call('/staff/catalog','POST',input));
           if (form.isConnected) dialog.close();
           if (alive()) choose('products');

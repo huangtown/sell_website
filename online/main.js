@@ -170,14 +170,17 @@
       <p class="delivery-ref">${escape(number)}</p><button type="button" class="delivery-primary" id="view-recovered-purchase">查看原订单</button>`);
     panel.querySelector('#view-recovered-purchase').onclick=()=>go('#delivery/'+number);
   }
+  function renderMerchantCard(product) {
+    return `<section class="checkout-merchant">
+      <h3 class="merchant-title">${escape(product.title)}</h3>
+      <div class="merchant-copy">${product.content.map(v=>'<p>'+escape(v)+'</p>').join('')}</div>
+      <div class="merchant-tags">${product.tags.map(v=>'<span>'+escape(v)+'</span>').join('')}</div>
+    </section>`;
+  }
   function checkout(product,variant,buyerId,requestId) {
     const fees=product.fees.reduce((sum,f)=>sum+f.cents,0);
     show(`<h2 id="dialog-title">订单确认</h2>
-      <section class="checkout-merchant">
-        <h3 class="merchant-title">${escape(product.title)}</h3>
-        <div class="merchant-copy">${product.content.map(v=>'<p>'+escape(v)+'</p>').join('')}</div>
-        <div class="merchant-tags">${product.tags.map(v=>'<span>'+escape(v)+'</span>').join('')}</div>
-      </section>
+      ${renderMerchantCard(product)}
       <form id="payment-form"><section class="checkout-fields">
         <label class="shop-field order-license">商品规格<select name="license">${product.variants.map((v,i)=>`<option value="${i}" ${variant===i?'selected':''}>${escape(v.name)} · ${money(v.priceCents)}</option>`).join('')}</select></label>
         <div class="order-availability">
@@ -509,7 +512,7 @@
         await refreshSession();
         if (mark!==sequence) return;
         if (!session.account || session.account.role==='buyer') denied('商家工作台',()=>auth(render,{staff:true}));
-        else FoldOnlineMerchant.mount(root,{account:session.account,call,show,dialog,back:()=>go('#'+catalogView),go,logout,escape,
+        else FoldOnlineMerchant.mount(root,{account:session.account,call,show,dialog,back:()=>go('#'+catalogView),go,logout,escape,renderMerchantCard,
           alive:()=>mark===sequence});
         return;
       }

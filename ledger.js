@@ -26,6 +26,27 @@
       </div>
     </section>`;
 
+  function renderDetail(product, variant, {online = true, preview = false, productIndex = 0} = {}) {
+    const stock = window.FoldCatalogStock;
+    const fallback = preview ? [] : [{name: '标准版', price: product.price}];
+    const options = product.variants?.length ? product.variants : fallback;
+    const selected = options[variant];
+    const unavailable = stock.unavailable(selected);
+    const price = selected?.price;
+    const priceLabel = preview && !Number.isFinite(price) ? '—' : `<small>¥</small>${money(price)}`;
+    return `
+      <div class="ld-detail-cap"><span>当前选购</span><small><i aria-hidden="true"></i>${escape(product.category || (preview ? '商品分类' : ''))}</small></div>
+      ${online ? '' : artwork(product, productIndex, true)}
+      <h2>${escape(product.name || (preview ? '商品名称' : ''))}</h2>
+      <p class="ld-subtitle" dir="auto">${escape(product.subtitle)}</p>
+      <fieldset class="ld-options"><legend>选择规格</legend>
+        ${options.map((option, index) => `<button type="button" data-option="${index}" aria-pressed="${index === variant}">${escape(option.name || (preview ? '规格 ' + (index + 1) : ''))}${stock.badge(option)}</button>`).join('') || '<span class="ld-subtitle">添加商品规格后显示</span>'}
+      </fieldset>
+      <div class="ld-total"><span>${online ? '商品单价' : '授权单价'}</span><strong>${priceLabel}</strong></div>
+      <button class="ld-buy" type="button" ${preview || unavailable?'disabled':''}><span>${unavailable?stock.label(selected):'立即购买'}</span>${unavailable?'':arrow}</button>`;
+  }
+
+  window.FoldCatalogDetail = {render: renderDetail};
   window.views = window.views || {};
   window.views.ledger = function (root, api) {
     const {products, online} = api;
@@ -77,20 +98,8 @@
     }
     function showDetail() {
       const product = products[selected];
-      const options = product.variants?.length ? product.variants : [{name: '标准版', price: product.price}];
-      const price = options[variant].price;
-      const unavailable = stock.unavailable(options[variant]);
       detail.dataset.kind = product.category;
-      detail.innerHTML = `
-        <div class="ld-detail-cap"><span>当前选购</span><small><i aria-hidden="true"></i>${escape(product.category)}</small></div>
-        ${online ? '' : artwork(product, selected, true)}
-        <h2>${escape(product.name)}</h2>
-        <p class="ld-subtitle" dir="auto">${escape(product.subtitle)}</p>
-        <fieldset class="ld-options"><legend>选择规格</legend>
-          ${options.map((option, index) => `<button type="button" data-option="${index}" aria-pressed="${index === variant}">${escape(option.name)}${stock.badge(option)}</button>`).join('')}
-        </fieldset>
-        <div class="ld-total"><span>${online ? '商品单价' : '授权单价'}</span><strong><small>¥</small>${money(price)}</strong></div>
-        <button class="ld-buy" type="button" ${unavailable?'disabled':''}><span>${unavailable?stock.label(options[variant]):'立即购买'}</span>${unavailable?'':arrow}</button>`;
+      detail.innerHTML = renderDetail(product, variant, {online: Boolean(online), productIndex: selected});
     }
     rows.addEventListener('click', event => {
       const button = event.target.closest('[data-item]');
