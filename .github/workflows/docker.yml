@@ -83,14 +83,33 @@ jobs:
           docker tag "$IMAGE" "$target"
           docker push --quiet "$target"
 
-      - name: Verify published tag against local image
+      - name: Pull published tag and verify revision and filesystem layers
         if: env.PUBLISH == 'true'
         env:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
         run: |
           set -euo pipefail
           target="docker.io/$DOCKERHUB_USERNAME/$IMAGE"
-          local_id="$(docker image inspect --format '{{.Id}}' "$IMAGE")"
-          remote_id="$(docker buildx imagetools inspect --raw "$target" | jq -er '.config.digest')"
-          test "$local_id" = "$remote_id"
-          printf 'Verified Docker Hub tag `%s`\n\nImage ID `%s`\n' "$IMAGE" "$local_id" >> "$GITHUB_STEP_SUMMARY"
+          # An OCI index, a platform manifest and the image config have distinct digests.
+          # Ask Docker to resolve the registry tag, then compare the actual runtime layers.
+          layers="$(docker image inspect --format '{{json .RootFS.Layers}}' "$IMAGE")"
+          for attempt in 1 2 3; do
+            if docker pull --quiet "$target" > /dev/null; then
+              break
+            fi
+            if [ "$attempt" = 3 ]; then
+              echo '::error::Docker Hub could not return the pushed tag.'
+              exit 1
+            fi
+            sleep 5
+          done
+          revision="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$target")"
+          if [ "$revision" != "$GITHUB_SHA" ]; then
+            echo '::error::The registry image revision does not match this commit.'
+            exit 1
+          fi
+          if [ "$(docker image inspect --format '{{json .RootFS.Layers}}' "$target")" != "$layers" ]; then
+            echo '::error::The registry image layers do not match the tested build.'
+            exit 1
+          fi
+          printf 'Verified Docker Hub tag `%s`\n\nRevision `%s`\n' "$IMAGE" "$revision" >> "$GITHUB_STEP_SUMMARY"
