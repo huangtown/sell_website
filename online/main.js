@@ -28,7 +28,15 @@
     Object.assign(error,{status:response.status,code:data.code});
     throw error;
   }
+  function closePurchaseNotice() {
+    panel.querySelector('#purchase-notice-dialog[open]')?.close?.();
+  }
+  function closeShopDialog() {
+    closePurchaseNotice();
+    if (dialog.open) dialog.close();
+  }
   function show(html,mode='') {
+    closePurchaseNotice();
     dialog.className=mode;
     panel.innerHTML=html;
     if (!dialog.open) dialog.showModal();
@@ -55,7 +63,7 @@
     document.documentElement.dataset.sandbox=String(session.sandbox || session.mode==='alipay-sandbox');
   }
   function go(hash) {
-    if (dialog.open) dialog.close();
+    closeShopDialog();
     if (location.hash===hash) render();
     else location.hash=hash;
   }
@@ -138,9 +146,9 @@
     old.bindBuyer(old.owner);
     show('<h2 id="dialog-title">订单确认</h2>','is-checkout');
     panel.replaceChildren(old.contents);
-    old.refresh();
     panel.querySelector('h2').tabIndex=-1;
     panel.querySelector('h2').focus();
+    old.refresh();
   }
   async function buy(id,sku) {
     draft=null;
@@ -170,15 +178,11 @@
       <p class="delivery-ref">${escape(number)}</p><button type="button" class="delivery-primary" id="view-recovered-purchase">查看原订单</button>`);
     panel.querySelector('#view-recovered-purchase').onclick=()=>go('#delivery/'+number);
   }
-  function renderPurchaseNotice(text,confirmation=false) {
+  function renderPurchaseNotice(text) {
     if (!text) return '';
     return `<section class="purchase-notice" aria-label="购买须知">
       <h3>购买须知</h3>
       <div class="purchase-notice-copy">${escape(text)}</div>
-      ${confirmation?`<label class="purchase-notice-confirm">
-        <input type="checkbox" id="purchase-notice-accepted" aria-describedby="purchase-notice-status" disabled>
-        <span>我已阅读并同意购买须知</span>
-      </label><p id="purchase-notice-status" role="status"></p>`:''}
     </section>`;
   }
   function renderMerchantCard(product,includeNotice=true) {
@@ -192,8 +196,11 @@
     const fees=product.fees.reduce((sum,f)=>sum+f.cents,0);
     show(`<h2 id="dialog-title">订单确认</h2>
       ${renderMerchantCard(product,false)}
+      ${product.purchaseNotice?`<div class="purchase-notice-summary">
+        <span id="purchase-notice-state"></span>
+        <button type="button" class="delivery-link" id="open-purchase-notice" aria-haspopup="dialog" aria-controls="purchase-notice-dialog">查看购买须知</button>
+      </div>`:''}
       <form id="payment-form">
-        ${renderPurchaseNotice(product.purchaseNotice,true)}
         <section class="checkout-fields">
         <label class="shop-field order-license">商品规格<select name="license">${product.variants.map((v,i)=>`<option value="${i}" ${variant===i?'selected':''}>${escape(v.name)} · ${money(v.priceCents)}</option>`).join('')}</select></label>
         <div class="order-availability">
@@ -213,38 +220,62 @@
         <section class="checkout-balance"><b>账户余额支付</b><span id="checkout-available"></span><small id="checkout-remaining" role="status"></small></section>
         <p class="checkout-errors" role="alert" hidden></p>
         <div class="checkout-actions"><button type="button" class="action-alt" id="cancel-order">取消</button><button type="submit" class="action-main" id="pay"></button></div>
-      </form>`,'is-checkout');
+      </form>
+      ${product.purchaseNotice?`<dialog id="purchase-notice-dialog" aria-labelledby="purchase-notice-heading">
+        <div class="purchase-notice-modal">
+          <header>
+            <h2 id="purchase-notice-heading" tabindex="-1">购买须知</h2>
+            <p class="purchase-notice-product">${escape(product.name || product.title)}</p>
+          </header>
+          <div class="purchase-notice-copy" tabindex="0">${escape(product.purchaseNotice)}</div>
+          <footer>
+            <p id="purchase-notice-status" role="status"></p>
+            <div class="purchase-notice-actions">
+              <button type="button" id="purchase-notice-back" class="delivery-secondary">返回结算</button>
+              <button type="button" id="purchase-notice-continue" class="delivery-primary">同意并继续</button>
+            </div>
+          </footer>
+        </div>
+      </dialog>`:''}`,'is-checkout');
     const form=panel.querySelector('form');
     const find=s=>form.querySelector(s);
     const {license,quantity}=form.elements;
     const fields=product.fields.length?FoldBuyerFields.mount(find('#buyer-form-fields'),product.fields):null;
     const pay=find('#pay'),error=find('.checkout-errors');
-    const noticeConfirm=product.purchaseNotice?find('#purchase-notice-accepted'):null;
-    const noticeStatus=noticeConfirm?find('#purchase-notice-status'):null;
+    const noticeDialog=product.purchaseNotice?panel.querySelector('#purchase-notice-dialog'):null;
+    const noticeButton=noticeDialog?panel.querySelector('#open-purchase-notice'):null;
+    const noticeState=noticeDialog?panel.querySelector('#purchase-notice-state'):null;
+    const noticeBack=noticeDialog?.querySelector('#purchase-notice-back');
+    const noticeContinue=noticeDialog?.querySelector('#purchase-notice-continue');
+    const noticeStatus=noticeDialog?.querySelector('#purchase-notice-status');
     let due=0,busy=false,refreshing=false,stale=false;
-    let noticeDeadline,noticeTimer;
+    let noticeDeadline,noticeTimer,noticeAccepted=false;
     const offer=()=>product.variants[Number(license.value)] || product.variants[0];
     const stock=find('#order-stock'),refreshButton=find('#refresh-stock');
     const limit=()=>Math.min(99,offer().available ?? 99);
     quantity.setAttribute('aria-describedby','order-stock');
-    function updateNotice() {
-      if (!noticeConfirm) return false;
-      const remaining=noticeDeadline===undefined?null:Math.max(0,Math.ceil((noticeDeadline-performance.now())/1000));
-      noticeConfirm.disabled=remaining!==0 || stale;
-      const message=remaining===null?'登录买家账户后开始计时。':remaining>0?`请阅读购买须知，${remaining} 秒后可确认。`:
-        '阅读后勾选确认，再使用余额付款。';
-      if (noticeStatus.textContent!==message) noticeStatus.textContent=message;
-      return noticeConfirm.disabled || !noticeConfirm.checked;
-    }
+    const waitingForNotice=()=>Boolean(noticeDialog && !noticeAccepted);
+    const buyerCanConfirm=()=>Boolean(requestId && buyerId && buyerId===session.account?.id);
     function tickNotice() {
       clearTimeout(noticeTimer);
-      if (!form.isConnected || !dialog.open) return;
-      update();
-      if (noticeDeadline!==undefined && performance.now()<noticeDeadline) noticeTimer=setTimeout(tickNotice,200);
+      if (!noticeDialog.open || !dialog.open) return;
+      const remaining=noticeDeadline===undefined?0:Math.max(0,Math.ceil((noticeDeadline-performance.now())/1000));
+      noticeContinue.disabled=stale || remaining>0;
+      noticeBack.hidden=noticeAccepted;
+      noticeContinue.textContent=noticeAccepted?'返回结算':buyerCanConfirm()?'同意并继续':'登录后继续';
+      const message=stale?'商品已更新，请重新打开结算。':noticeAccepted?'已确认购买须知。':
+        !buyerCanConfirm()?'请先登录买家账户。':remaining>0?`请阅读购买须知，${remaining} 秒后可确认。`:'如同意购买须知，可继续结算。';
+      if (noticeStatus.textContent!==message) noticeStatus.textContent=message;
+      if (!stale && remaining>0) noticeTimer=setTimeout(tickNotice,200);
     }
-    function startNotice(waitMs=noticeWaitMs) {
-      noticeConfirm.checked=false;
-      noticeDeadline=performance.now()+waitMs;
+    function openNotice() {
+      if (!form.isConnected || !dialog.open || noticeDialog.open || stale) return;
+      noticeDeadline=buyerCanConfirm() && !noticeAccepted?performance.now()+noticeWaitMs:undefined;
+      noticeDialog.querySelector('.purchase-notice-copy').scrollTop=0;
+      // Focus the heading first, including when the confirm button is still locked.
+      noticeContinue.disabled=true;
+      noticeDialog.showModal();
+      noticeDialog.querySelector('#purchase-notice-heading').focus({preventScroll:true});
       tickNotice();
     }
     function update() {
@@ -275,7 +306,12 @@
       find('#checkout-remaining').textContent=!wrongAccount && valid && account?.role==='buyer'?
         (balance<due?'余额还差 '+money(due-balance):'支付后余额 '+money(balance-due)):'';
       pay.textContent=wrongAccount || stale?'结算已失效':sku.paused?'暂停销售':unavailable?'库存待确认':insufficientStock?'库存不足':account?.role!=='buyer'?'登录买家账户':balance<due?(session.sandbox?'去充值':'联系管理员加额'):'确认用余额支付';
-      const awaitingNotice=updateNotice() && account?.role==='buyer' && balance>=due;
+      if (noticeDialog) {
+        noticeButton.disabled=stale || busy;
+        noticeState.textContent=noticeAccepted?'购买须知已确认':'付款前需确认购买须知';
+        if (stale && noticeDialog.open) tickNotice();
+      }
+      const awaitingNotice=waitingForNotice() && account?.role==='buyer' && balance>=due;
       pay.disabled=busy || refreshing || stale || !valid || insufficientStock || Boolean(wrongAccount) || awaitingNotice;
       find('#minus').disabled=n<=1;
       find('#plus').disabled=limit()===0 || n>=limit();
@@ -306,8 +342,9 @@
     refreshButton.onclick=()=>{error.hidden=true;return refreshStock();};
     function changeCount(step) { quantity.value=String(Math.max(1,Math.min(limit(),(quantity.valueAsNumber || 1)+step)));update(); }
     async function resumeCheckout() {
-      if (noticeConfirm && !requestId && buyerId) {
+      if (noticeDialog && !requestId && buyerId) {
         busy=form.inert=true;
+        error.hidden=true;
         update();
         try {
           const prepared=await prepareCheckout(product.id,buyerId);
@@ -318,7 +355,8 @@
             throw new Error('商品配置已更新。请关闭此卡片并重新打开商品。');
           }
           requestId=prepared.requestId;
-          startNotice(prepared.noticeWaitMs);
+          noticeWaitMs=prepared.noticeWaitMs ?? noticeWaitMs;
+          openNotice();
         } catch(problem) {
           if (form.isConnected && dialog.open) {
             error.hidden=false;
@@ -329,11 +367,11 @@
           busy=form.inert=false;
           if (form.isConnected && dialog.open) update();
         }
-      } else if (noticeConfirm) tickNotice();
+      }
       await refreshStock();
     }
     function fund() {
-      if (noticeConfirm) clearTimeout(noticeTimer);
+      if (noticeDialog?.open) noticeDialog.close();
       const contents=document.createDocumentFragment();
       contents.append(...panel.childNodes);
       draft={contents,due,refresh:resumeCheckout,owner:buyerId,bindBuyer:id=>{buyerId??=id;},view:catalogView};
@@ -342,7 +380,38 @@
     }
     find('#minus').onclick=()=>changeCount(-1);
     find('#plus').onclick=()=>changeCount(1);
-    find('#cancel-order').onclick=()=>dialog.close();
+    find('#cancel-order').onclick=closeShopDialog;
+    if (noticeDialog) {
+      noticeButton.onclick=()=>{
+        if (buyerId && !requestId) void resumeCheckout();
+        else openNotice();
+      };
+      noticeBack.onclick=()=>noticeDialog.close();
+      noticeDialog.addEventListener('keydown',event=>{
+        if (event.key!=='Escape') return;
+        event.preventDefault();
+        noticeDialog.close();
+      });
+      noticeDialog.addEventListener('cancel',event=>{
+        event.preventDefault();
+        noticeDialog.close();
+      });
+      noticeDialog.addEventListener('close',()=>{
+        if (noticeDialog.open) return;
+        clearTimeout(noticeTimer);
+        if (!form.isConnected || !dialog.open) return;
+        if (noticeAccepted && !pay.disabled) pay.focus({preventScroll:true});
+        else noticeButton.focus({preventScroll:true});
+      });
+      noticeContinue.onclick=()=>{
+        if (noticeContinue.disabled || stale) return;
+        if (!buyerCanConfirm()) {fund();return;}
+        if (!noticeAccepted && (noticeDeadline===undefined || performance.now()<noticeDeadline)) return;
+        noticeAccepted=true;
+        noticeDialog.close();
+        update();
+      };
+    }
     form.oninput=()=>{error.hidden=true;update();};
     pay.onclick=event=>{
       if (session.account?.role!=='buyer' || session.account.balanceCents<due) {
@@ -369,7 +438,7 @@
           if (prepared.number) {if (stillHere()) foundPurchase(prepared.number);return;}
         }
         const result=await call('/purchases','POST',{requestId,productId:product.id,sku:offer().id,quantity:quantity.valueAsNumber,
-          revision:product.revision,amountCents:due,answers,view:catalogView,...(noticeConfirm?{noticeAccepted:noticeConfirm.checked}:{})});
+          revision:product.revision,amountCents:due,answers,view:catalogView,...(noticeDialog?{noticeAccepted}:{})});
         if (session.account?.id===buyerId && Number.isSafeInteger(result.balanceCents)) setBalance(result.balanceCents);
         if (stillHere()) go('#delivery/'+result.number);
       } catch (problem) {
@@ -384,7 +453,10 @@
         }
         error.hidden=false;
         error.textContent=problem.message;
-        if (noticeConfirm && problem.code==='purchase_notice_wait') startNotice();
+        if (noticeDialog && ['purchase_notice_wait','purchase_notice_required'].includes(problem.code) && stillHere()) {
+          noticeAccepted=false;
+          openNotice();
+        }
         if (problem.code==='purchase_notice_reload') stale=true;
         if (['insufficient_balance','catalog_changed','stock'].includes(problem.code)) {
           await refreshSession().catch(()=>{});
@@ -393,8 +465,8 @@
         }
       } finally {busy=form.inert=false;if (stillHere()) update();}
     };
-    if (noticeConfirm && requestId) startNotice();
-    else update();
+    update();
+    if (noticeDialog) openNotice();
   }
 
   function answerSection(order) {
@@ -561,7 +633,7 @@
   async function render() {
     const mark=++sequence;
     dispose?.();dispose=null;
-    if (dialog.open) dialog.close();
+    closeShopDialog();
     const fragment=location.hash.slice(1);
     const route=!fragment || fragment==='gallery' || fragment==='studio' ? 'ledger' : fragment;
     const payment=route.startsWith('recharge/'),shipping=route.startsWith('delivery/');
@@ -615,7 +687,7 @@
   document.querySelector('#orders-button').onclick=()=>go('#orders');
   document.querySelector('#contact-button').onclick=()=>contactDialog();
   document.querySelector('#merchant-button').onclick=()=>go('#merchant');
-  dialog.querySelector('.close-button').onclick=()=>dialog.close();
+  dialog.querySelector('.close-button').onclick=closeShopDialog;
   addEventListener('hashchange',render);
   refreshSession().then(render).catch(error=>onError('服务未连接',error));
 })();

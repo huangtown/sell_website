@@ -45,19 +45,50 @@
 
 #shop-dialog.is-checkout #payment-form {
   display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); column-gap: 24px;
-  grid-template-areas: "notice notice" "fields fields" "fees total" "fees channels" "fees errors" "fees actions";
+  grid-template-areas: "fields fields" "fees total" "fees channels" "fees errors" "fees actions";
 }
 #shop-dialog .purchase-notice {
-  grid-area: notice; min-width:0; margin-top:12px; padding:12px 15px;
+  min-width:0; margin-top:12px; padding:12px 15px;
   border:1px solid var(--hair-2); border-inline-start:3px solid var(--blue);
   border-radius:10px; background:var(--bg-elev); color:var(--ink-2); font-size:13px;
 }
 #shop-dialog .purchase-notice h3 { margin:0 0 5px; color:var(--ink); font-size:15px; }
 .purchase-notice-copy { line-height:1.65; white-space:pre-wrap; overflow-wrap:anywhere; }
-.purchase-notice-confirm { display:flex; align-items:flex-start; gap:7px; margin-top:12px; color:var(--ink); cursor:pointer; }
-.purchase-notice-confirm input { flex:none; margin:3px 0 0; accent-color:var(--blue-bg); cursor:inherit; }
-.purchase-notice-confirm:has(input:disabled) { color:var(--ink-3); cursor:default; }
-#shop-dialog .purchase-notice #purchase-notice-status { margin:5px 0 0; color:var(--ink-3); font-size:12px; }
+
+.purchase-notice-summary {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:1px 12px;
+  min-width:0; margin-top:10px; padding:4px 11px; border:1px solid var(--hair);
+  border-radius:10px; background:var(--blue-soft); color:var(--ink-2); font-size:13px;
+}
+.purchase-notice-summary .delivery-link { text-decoration:underline; text-underline-offset:3px; }
+
+#purchase-notice-dialog {
+  width:min(500px,calc(100% - 28px)); max-height:calc(100vh - 28px); max-height:calc(100dvh - 28px);
+  padding:0; border:1px solid var(--hair-2); border-radius:20px; background:var(--bg-elev);
+  color:var(--ink); box-shadow:var(--shadow-md); overflow:auto; overscroll-behavior:contain;
+}
+#purchase-notice-dialog::backdrop { background:var(--scrim); }
+.purchase-notice-modal {
+  display:grid; grid-template-rows:auto minmax(3rem,1fr) auto; gap:16px;
+  max-height:calc(100vh - 30px); max-height:calc(100dvh - 30px);
+  min-width:0; padding:clamp(16px,4vw,24px); border-top:3px solid var(--blue);
+}
+#purchase-notice-dialog #purchase-notice-heading {
+  margin:0; font-size:clamp(22px,5vw,27px); line-height:1.25; font-weight:650;
+}
+#purchase-notice-dialog .purchase-notice-product {
+  margin:4px 0 0; color:var(--ink-3); font-size:13px; overflow-wrap:anywhere;
+}
+#purchase-notice-dialog .purchase-notice-copy {
+  min-width:0; min-height:0; padding:12px 14px; border:1px solid var(--hair);
+  border-radius:11px; overflow:auto; overscroll-behavior:contain;
+  background:var(--tile); color:var(--ink-2); font-size:14px;
+  scrollbar-width:thin; scrollbar-color:var(--hair-2) transparent;
+}
+#purchase-notice-dialog #purchase-notice-status { margin:0 0 9px; color:var(--ink-3); font-size:13px; }
+.purchase-notice-actions { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:8px; }
+.purchase-notice-actions button { min-height:40px; }
+
 #shop-dialog .checkout-balance { grid-area:channels; display:grid; gap:3px; margin:10px 0 5px; padding:9px 12px; background:var(--tile); border-radius:10px; font-size:13px; }
 #shop-dialog .checkout-balance span { color:var(--ink-2); }
 #shop-dialog .checkout-balance small { color:var(--blue); }

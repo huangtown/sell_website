@@ -112,7 +112,7 @@ window.FoldOnlineMerchant = (() => {
               <textarea id="product-purchase-notice" name="purchaseNotice" rows="4" maxlength="3000"
                 aria-describedby="product-purchase-notice-hint">${escape(product.purchaseNotice ?? '')}</textarea>
             </div>
-            <p class="om-muted" id="product-purchase-notice-hint">填写后，买家须阅读 5 秒并确认，才能支付。最多 3000 字。</p>
+            <p class="om-muted" id="product-purchase-notice-hint">填写后，结算时会单独弹出须知。买家须阅读 5 秒并确认后才能付款。最多 3000 字。</p>
             <h3>商品规格${requiredMark()}</h3>
             <p class="om-muted">至少保留一个规格，商品售价填写在这里。在售规格必须填写单价。${copied && product.variants.length>20?'新商品最多保存 20 个规格，请移除不需要的规格。':''}</p>
             <div id="edit-variants"></div><button type="button" class="delivery-link" id="add-variant">＋ 添加规格</button>
