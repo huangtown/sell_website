@@ -80,17 +80,25 @@ window.FoldOnlineMerchant = (() => {
       FoldFieldEditor.open({products:[product],initialId:product.id,dialog,show,getFields:()=>current.fields,
         saveFields:(_,list)=>replace({fields:list}),resetFields:()=>replace({reset:true})});
     }
-    function edit(product) {
+    function copy(product) {
+      const {name,en,category,format,subtitle,title,tags,content,fields,fees,variants}=product;
+      edit({
+        ...blank(),name,en,category,format,subtitle,title,tags,content,fields,fees,
+        variants:variants.map(({name,priceCents,enabled})=>({name,priceCents,enabled}))
+      },{copied:true});
+    }
+    function edit(product,{copied=false}={}) {
       const field=(label,key,{required=false,placeholder=''}={})=>`<label class="on-field">${label}${required?requiredMark():''}
         <input name="${key}" value="${escape(product[key])}" placeholder="${placeholder}" ${required?'required':''}></label>`;
       const area=(label,key,value)=>`<label class="on-field">${label}<textarea name="${key}" rows="3">${escape(value)}</textarea></label>`;
-      show(`<h2 id="dialog-title">${product.id?'编辑商品':'新建商品'}</h2>
+      show(`<h2 id="dialog-title">${copied?'复制商品':product.id?'编辑商品':'新建商品'}</h2>
         <div class="product-editor-layout" data-mobile-view="form">
           <div class="product-editor-switch" role="group" aria-label="商品编辑视图">
             <button type="button" data-editor-view="form" aria-pressed="true" aria-controls="product-editor">填写资料</button>
             <button type="button" data-editor-view="preview" aria-pressed="false" aria-controls="product-preview">实时预览</button>
           </div>
           <form id="product-editor">
+            ${copied?'<p class="om-muted product-copy-note">已带入原商品的资料、规格、费用和订购表单。新商品默认不上架，请单独配置出货库存或上游提货。</p>':''}
             <p class="om-muted editor-instructions">标有「必填」的项目须填写，其余可留空。</p>
             <div class="on-dual">
               ${field('商品名称','name',{required:true})}${field('分类','category',{required:true})}
@@ -100,7 +108,7 @@ window.FoldOnlineMerchant = (() => {
               ${area('商品标签（每行一个）','tags',product.tags.join('\n'))}
             </div>
             <h3>商品规格${requiredMark()}</h3>
-            <p class="om-muted">至少保留一个规格，商品售价填写在这里。在售规格必须填写单价。</p>
+            <p class="om-muted">至少保留一个规格，商品售价填写在这里。在售规格必须填写单价。${copied && product.variants.length>20?'新商品最多保存 20 个规格，请移除不需要的规格。':''}</p>
             <div id="edit-variants"></div><button type="button" class="delivery-link" id="add-variant">＋ 添加规格</button>
             <h3>按单费用</h3>
             <p class="om-muted">有额外费用时再添加。每笔订单只收一次，与购买数量无关。</p>
@@ -221,18 +229,22 @@ window.FoldOnlineMerchant = (() => {
         const item=document.createElement('div');item.className='on-price-row';item.dataset.id=id ?? '';
         const isVariant=holder===variantList,suffix=isVariant?'规格':'费用';
         const savedSku=isVariant && !!id;
+        const canSetAvailability=isVariant && (savedSku || copied);
         item.innerHTML=`<label class="on-field">${suffix}名称${requiredMark()}<input data-entry="name" value="${escape(name)}" required></label>
           <label class="on-field">${isVariant?'单价（元）':'金额（元）'}${requiredMark(enabled)}<input data-entry="amount" inputmode="decimal" value="${escape(amount)}" ${enabled?'required':''}></label>
-          ${savedSku?`<label class="on-field on-sku-state"><input type="checkbox" data-entry="enabled" ${enabled?'checked':''}> 在售</label>`:
-            `<button type="button" class="delivery-secondary" aria-label="移除此${suffix}">移除</button>`}`;
-        if (savedSku) {
+          <div class="product-row-actions">
+            ${canSetAvailability?`<label class="on-field on-sku-state"><input type="checkbox" data-entry="enabled" ${enabled?'checked':''}> 在售</label>`:''}
+            ${savedSku?'':`<button type="button" class="delivery-secondary" aria-label="移除此${suffix}">移除</button>`}
+          </div>`;
+        if (canSetAvailability) {
           const selling=item.querySelector('[data-entry=enabled]');
           const price=item.querySelector('[data-entry=amount]');
           selling.onchange=()=>{
             price.required=selling.checked;
             price.closest('label').querySelector('.product-required').hidden=!selling.checked;
           };
-        } else item.querySelector('button').onclick=()=>{item.remove();updatePreview();};
+        }
+        if (!savedSku) item.querySelector('button').onclick=()=>{item.remove();updatePreview();};
         holder.append(item);
       };
       product.variants.forEach(v=>row(variantList,v.name,v.priceCents===null?'':(v.priceCents/100).toFixed(2),v.id,v.enabled!==false));
@@ -254,6 +266,7 @@ window.FoldOnlineMerchant = (() => {
           input.variants=variants.map(({id,name,enabled,amount})=>({id,name,enabled,
             priceCents:!enabled && !amount.trim()?null:toCents(amount)}));
           input.fees=priceRows(feeList).map(({name,amount})=>({name,cents:toCents(amount)}));
+          if (copied) input.fields=product.fields;
           await (product.id?call(itemPath(product),'PUT',input):call('/staff/catalog','POST',input));
           if (form.isConnected) dialog.close();
           if (alive()) choose('products');
@@ -268,10 +281,10 @@ window.FoldOnlineMerchant = (() => {
           <td>${p.price===null?'—':money(p.price*100)}</td>
           <td>${p.variants.map(v=>`<div class="om-inventory">${escape(v.name)} · ${v.enabled===false?'已停售':FoldCatalogStock.label(v)}</div>`).join('')}</td>
           <td><span class="om-badge ${p.listed && p.price!==null?'om-credited':''}">${!p.listed?'已下架':p.price===null?'规格均停售':'已上架'}</span></td>
-          <td><button data-row="${i}" data-action="edit" class="delivery-link">编辑</button><button data-row="${i}" data-action="fields" class="delivery-link">订购资料</button><button data-row="${i}" data-action="delivery" class="delivery-link">出货库存</button></td></tr>`).join('')}
+          <td><button data-row="${i}" data-action="edit" class="delivery-link">编辑</button><button data-row="${i}" data-action="copy" class="delivery-link">复制</button><button data-row="${i}" data-action="fields" class="delivery-link">订购资料</button><button data-row="${i}" data-action="delivery" class="delivery-link">出货库存</button></td></tr>`).join('')}
         </tbody></table></div>${items.length?'':'<p>创建商品后，可配置订购字段和交付内容。</p>'}`;
       view.querySelector('#new-product').onclick=()=>edit(blank());
-      view.querySelectorAll('[data-action]').forEach(b=>{b.onclick=()=>({edit,fields,delivery})[b.dataset.action](items[Number(b.dataset.row)]);});
+      view.querySelectorAll('[data-action]').forEach(b=>{b.onclick=()=>({edit,copy,fields,delivery})[b.dataset.action](items[Number(b.dataset.row)]);});
     }
     function showUpstream(settings,number) {
       drawHealth(settings.health);

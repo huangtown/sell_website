@@ -153,6 +153,7 @@ html[data-layout="merchant-orders"] #merchant-button { display:flex; }
 .product-editor-switch { display:none; }
 #product-editor { min-width:0; }
 #product-editor .editor-instructions { margin-top:0; }
+#product-editor .product-copy-note { margin-top:0; padding:8px 11px; border-radius:8px; background:var(--blue-soft); }
 #product-editor h3 { margin:16px 0 8px; font-size:16px; }
 .product-required {
   margin-inline-start:6px; padding:1px 5px; border-radius:4px;
@@ -160,11 +161,9 @@ html[data-layout="merchant-orders"] #merchant-button { display:flex; }
   color:var(--s-media); font-size:11px; font-weight:600; white-space:nowrap;
 }
 .on-price-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(70px,.43fr) auto; gap:8px; align-items:center; }
-.on-price-row button { margin-top:12px; }
-.on-sku-state { margin-top:12px; white-space:nowrap; }
 #product-editor .on-price-row { grid-template-columns:minmax(0,1fr) minmax(100px,.58fr) auto; }
-#product-editor .on-price-row > :last-child { align-self:end; margin:0 0 5px; min-height:36px; }
-#product-editor .on-sku-state { display:flex; align-items:center; gap:4px; }
+#product-editor .product-row-actions { display:flex; align-items:center; gap:6px; align-self:end; margin-bottom:5px; min-height:36px; }
+#product-editor .on-sku-state { display:flex; align-items:center; gap:4px; white-space:nowrap; }
 #product-preview {
   position:sticky; top:14px; min-width:0; overflow:hidden;
   border:1px solid var(--hair-2); border-radius:16px; background:var(--tile);
@@ -216,6 +215,7 @@ html[data-layout="merchant-orders"] #merchant-button { display:flex; }
   #shop-dialog.on-product-editor { width:calc(100vw - 16px); }
   #shop-dialog.on-product-editor #dialog-content { padding-inline:12px; }
   #product-editor .on-price-row { grid-template-columns:minmax(0,1fr) minmax(91px,.8fr) auto; gap:5px; }
+  #product-editor .product-row-actions:has(.on-sku-state + button) { grid-column:1/-1; justify-content:flex-end; margin-bottom:0; }
   #product-editor .on-price-row button { padding-inline:8px; }
 }
 .delivery-connection { width:min(var(--content-width),calc(100% - 44px)); margin:14px auto 0; padding:9px 16px; border-radius:10px; background:var(--blue-soft); color:var(--ink-2); font-size:14px; }
