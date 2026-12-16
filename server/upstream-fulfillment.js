@@ -53,8 +53,9 @@ function upstreamFulfillment(db,catalog,{
 
   const existing=db.get('SELECT order_id,code_hash FROM pickup_codes WHERE secret_version=? LIMIT 1',activeVersion);
   const sameKey=!existing || (activeSecret && hash(pickupCode(existing.order_id))===existing.code_hash);
+  function pickupKeyReady() {return Boolean(sameKey && activeSecret);}
   function ready() {
-    return Boolean(sameKey && activeSecret && (purchaseMode==='mock' || purchaseMode==='live' && key && typeof fetchImpl==='function'));
+    return Boolean(pickupKeyReady() && (purchaseMode==='mock' || purchaseMode==='live' && key && typeof fetchImpl==='function'));
   }
   // The supplier does not expose a stable account ID. Treat a different API
   // credential as a different account. Signing key rotation must not rebind orders.
@@ -424,8 +425,29 @@ function upstreamFulfillment(db,catalog,{
     }
   }
 
-  return {ready,mode,products,jobs,setProduct,issueForOrder,pickupForOrder,status,redeem,holdForReview,resolveReview,runOne,health,
+  return {ready,pickupKeyReady,mode,products,jobs,setProduct,issueForOrder,pickupForOrder,status,redeem,holdForReview,resolveReview,runOne,health,
     ...upstreamStock(db,catalog,inventory)};
 }
 
-module.exports={upstreamFulfillment,configuredPurchaseMode,endpoint};
+function managedUpstream(db,catalog,settings,options={}) {
+  let loaded,service;
+  function current() {
+    const configuration=settings.current();
+    if (configuration!==loaded) {
+      service=upstreamFulfillment(db,catalog,{...options,purchaseMode:configuration.mode,
+        apiKey:configuration.apiKey,retrySafe:configuration.retrySafe});
+      loaded=configuration;
+    }
+    return service;
+  }
+  // Each async purchase keeps the configuration it claimed with until its
+  // receipt has been validated, redacted and saved.
+  function forward(serviceForCall) {
+    return Object.fromEntries(Object.entries(serviceForCall())
+      .filter(([,method])=>typeof method==='function')
+      .map(([name])=>[name,(...args)=>serviceForCall()[name](...args)]));
+  }
+  return {...forward(current),health:forward(()=>current().health)};
+}
+
+module.exports={upstreamFulfillment,managedUpstream,configuredPurchaseMode,endpoint};

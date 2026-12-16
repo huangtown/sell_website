@@ -7,13 +7,13 @@ const failureMs=5000;
 // The cache belongs to one API instance and one supplier credential. Only
 // non-sensitive inventory counts are cached. No network I/O inside SQLite.
 function supplierInventory(db,{enabled=false,apiKey,settings,fetchImpl,clock=Date.now}={}) {
-  let snapshot=null,inFlight=null,revision;
+  let snapshot=null,inFlight=null,previousConfig;
   const defaultConfig={revision:0,enabled,apiKey:typeof apiKey==='string'?apiKey.trim():''};
 
   function config() {
     const current=settings?settings():defaultConfig;
-    if (revision!==current.revision) {
-      revision=current.revision;
+    if (previousConfig!==current) {
+      previousConfig=current;
       snapshot=null;
       inFlight=null;
     }

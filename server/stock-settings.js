@@ -1,51 +1,16 @@
 'use strict';
-const {createCipheriv,createDecipheriv,randomBytes}=require('node:crypto');
-const {readFileSync,writeFileSync}=require('node:fs');
-const {resolve}=require('node:path');
 const {decode,encode,requireThat}=require('./database');
 const {isObject,text}=require('./rules');
+const {settingsSecret}=require('./settings-secret');
 
 const option='supplier_stock_settings';
-const context=Buffer.from(option);
 const defaults={revision:0,override:null,sealedKey:null};
 
-function stockSettings(db,{filename,available,enabled,apiKey}) {
+function stockSettings(db,{filename,available,enabled,apiKey,purchase,defaultEnabled}) {
   const environmentKey=typeof apiKey==='string'?apiKey.trim():'';
-  const keyFile=filename===':memory:'?null:resolve(filename)+'.stock-key';
-  const memoryKey=keyFile?null:randomBytes(32);
-  let lastData,configuration;
-
-  function masterKey(create) {
-    if (memoryKey) return memoryKey;
-    try {
-      let key;
-      try {key=readFileSync(keyFile);}
-      catch (error) {
-        if (error.code!=='ENOENT' || !create) throw error;
-        key=randomBytes(32);
-        // The settings transaction serializes writers to this database.
-        writeFileSync(keyFile,key,{flag:'wx',mode:0o600,flush:true});
-      }
-      if (key.length===32) return key;
-    } catch {}
-    requireThat(false,503,'无法读取库存密钥的加密文件，请检查持久化卷及其权限。','stock_key_storage');
-  }
-
-  function seal(value) {
-    const iv=randomBytes(12);
-    const cipher=createCipheriv('aes-256-gcm',masterKey(true),iv,{authTagLength:16});
-    cipher.setAAD(context);
-    const data=Buffer.concat([cipher.update(value,'utf8'),cipher.final()]);
-    return Buffer.concat([iv,cipher.getAuthTag(),data]).toString('base64');
-  }
-
-  function open(value) {
-    const data=Buffer.from(value,'base64');
-    const decipher=createDecipheriv('aes-256-gcm',masterKey(false),data.subarray(0,12),{authTagLength:16});
-    decipher.setAAD(context);
-    decipher.setAuthTag(data.subarray(12,28));
-    return Buffer.concat([decipher.update(data.subarray(28)),decipher.final()]).toString('utf8');
-  }
+  const {seal,open}=settingsSecret({filename,suffix:'.stock-key',context:option,
+    errorMessage:'无法读取库存密钥的加密文件，请检查持久化卷及其权限。',errorCode:'stock_key_storage'});
+  let lastData,lastEnabled,lastKey,lastKeySource,configuration;
 
   function savedData() {
     return db.get('SELECT data FROM store_options WHERE key=?',option)?.data;
@@ -53,15 +18,23 @@ function stockSettings(db,{filename,available,enabled,apiKey}) {
 
   function current() {
     const data=available?savedData():undefined;
-    if (configuration && lastData===data) return configuration;
+    const purchasing=purchase?.();
+    const followingPurchase=purchasing?.keySource==='saved';
+    const defaultMode=defaultEnabled?defaultEnabled():enabled;
+    let key=followingPurchase?purchasing.apiKey:environmentKey;
+    let keySource=followingPurchase?'purchase':key?'environment':'none';
+    if (configuration && lastData===data && lastEnabled===defaultMode &&
+        lastKey===key && lastKeySource===keySource) return configuration;
+    lastData=data;
+    lastEnabled=defaultMode;
+    lastKey=key;
+    lastKeySource=keySource;
     const {revision,override,sealedKey}=data?decode(data):defaults;
-    let key=environmentKey,keySource=key?'environment':'none';
     if (sealedKey) {
       try {key=open(sealedKey);keySource='saved';}
       catch {key='';keySource='unavailable';}
     }
-    lastData=data;
-    configuration={revision,override,enabled:override ?? enabled,apiKey:key,keySource};
+    configuration={revision,override,enabled:override ?? defaultMode,apiKey:key,keySource};
     return configuration;
   }
 
@@ -87,10 +60,10 @@ function stockSettings(db,{filename,available,enabled,apiKey}) {
       const sealedKey=replacement?seal(replacement):input.clearApiKey?null:data?decode(data).sealedKey:null;
       const next={revision:prior.revision+1,override:input.enabled,sealedKey};
       db.run('INSERT INTO store_options(key,data) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET data=excluded.data',option,encode(next));
+      const after=current();
       audit(actor,'store.stock_sync',option,{
         before:{enabled:prior.enabled,override:prior.override,keySource:prior.keySource},
-        after:{enabled:next.override ?? enabled,override:next.override,keySource:sealedKey?(replacement?'saved':prior.keySource):
-          environmentKey?'environment':'none'},
+        after:{enabled:after.enabled,override:after.override,keySource:after.keySource},
         credentialChanged:!!replacement || !!input.clearApiKey
       });
     });

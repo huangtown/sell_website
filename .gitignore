@@ -9,6 +9,7 @@ product_site-private/
 *.pem
 *.key
 *.stock-key
+*.purchase-key
 *.p12
 *.pfx
 *凭据*.txt

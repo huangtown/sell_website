@@ -15,7 +15,8 @@ const {purchaseArchive}=require('./purchase-archive');
 const {supplierInventory}=require('./supplier-inventory');
 const {stockSettings}=require('./stock-settings');
 const {fulfillment}=require('./fulfillment');
-const {upstreamFulfillment,configuredPurchaseMode}=require('./upstream-fulfillment');
+const {managedUpstream,configuredPurchaseMode}=require('./upstream-fulfillment');
+const {purchaseSettings}=require('./purchase-settings');
 const {loadConfigured,orderPattern,notifyPath,returnPath}=require('./alipay');
 const {alipayRecharges}=require('./alipay-recharges');
 const {contactSettings}=require('./contact');
@@ -119,21 +120,26 @@ function createShop({filename,sandbox=false,alipay,alipaySandboxCheckout=false,t
   // Purchasing and read-only inventory are independent. Never use a real
   // network transport in a demo environment, even if production variables exist.
   const simulated=!!sandbox || !!alipay || upstreamOptions?.purchaseMode==='mock';
-  const enabled=upstreamOptions?.stockSync ?? (!simulated &&
-    (stockSwitch==='1' || stockSwitch!=='0' && configuredMode==='live'));
+  const apiKey=upstreamOptions?.apiKey ?? process.env.FOLD_UPSTREAM_API_KEY;
+  const purchaseConfig=purchaseSettings(db,{
+    filename:databasePath,available:!simulated,purchaseMode:upstreamOptions?.purchaseMode || configuredMode,
+    apiKey,retrySafe:upstreamOptions?.retrySafe ?? process.env.FOLD_UPSTREAM_IDEMPOTENCY_CONFIRMED==='1'
+  });
+  const defaultStockEnabled=()=>upstreamOptions?.stockSync ?? (!simulated &&
+    (stockSwitch==='1' || stockSwitch!=='0' && (purchaseConfig.current().override ?? configuredMode)==='live'));
   const stockConfig=stockSettings(db,{
-    filename:databasePath,available:!simulated,enabled,apiKey:upstreamOptions?.apiKey ?? process.env.FOLD_UPSTREAM_API_KEY
+    filename:databasePath,available:!simulated,apiKey,
+    defaultEnabled:defaultStockEnabled,purchase:purchaseConfig.current
   });
   const inventory=supplierInventory(db,{settings:stockConfig.current,
     fetchImpl:upstreamOptions?.stockFetchImpl ?? (simulated?null:globalThis.fetch)});
   const goods=catalog(db,{sandbox:sandbox||!!alipay,inventory});
   const contact=contactSettings(db,goods);
-  const upstream=upstreamFulfillment(db,goods,{
-    purchaseMode:upstreamOptions?.purchaseMode || configuredMode,
+  const upstream=managedUpstream(db,goods,purchaseConfig,{
     requireWorker:!sandbox && !alipay && upstreamOptions?.purchaseMode!=='mock',
     ...upstreamOptions,inventory
   });
-  upstream.health.publishConfig();
+  db.transaction(()=>upstream.health.publishConfig());
   const pay=commerce(db,goods,{sandbox,alipay,alipaySandboxCheckout,upstream});
   const financial=financeService(db,goods,pay);
   const alipayPayment=alipay?alipayRecharges(db,pay,alipay):null;
@@ -307,6 +313,17 @@ function createShop({filename,sandbox=false,alipay,alipaySandboxCheckout=false,t
     }
     const record=/^\/api\/staff\/upstream\/purchases\/(\d+)$/.exec(p);
     if (isGet && record) return response(res,archive.detail(need(operators),Number(record[1])));
+    if (p==='/api/staff/upstream/purchase-settings') {
+      if (isGet) {need(['owner']);return response(res,purchaseConfig.display(upstream));}
+      if (isPut) {
+        await authorizedBody(['owner'],(actor,input)=>purchaseConfig.save(actor,input,goods.audit,()=>{
+          if (upstream.mode()==='live') requireThat(upstream.pickupKeyReady(),409,
+            '提货码签名密钥未就绪，请先在网站和提货进程配置有效的签名密钥。','purchase_signing_unavailable');
+          upstream.health.publishConfig();
+        }));
+        return response(res,purchaseConfig.display(upstream));
+      }
+    }
     if (p==='/api/staff/upstream/stock/settings') {
       if (isGet) {need(['owner']);return response(res,stockConfig.display(inventory.status()));}
       if (isPut) {

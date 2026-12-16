@@ -17,7 +17,7 @@ window.FoldOnlineMerchant = (() => {
     const paymentsAllowed=owner || account.role==='finance';
     const viewOptions=[
       ...(productsAllowed?[['products','商品与库存'],['upstream','上游提货'],['purchases','采购记录']]:[]),...(paymentsAllowed?[['finance','充值与对账']]:[]),
-      ...(owner?[['stock-settings','库存同步设置'],['contact','客服设置'],['team','员工权限']]:[]),['logs','操作日志']
+      ...(owner?[['purchase-settings','上游采购设置'],['stock-settings','库存同步设置'],['contact','客服设置'],['team','员工权限']]:[]),['logs','操作日志']
     ];
     let items=[];
     let seq=0;
@@ -288,7 +288,7 @@ window.FoldOnlineMerchant = (() => {
     }
     function showStockSettings(settings) {
       const endpoint='/staff/upstream/stock/settings';
-      const keySources={environment:'服务器配置',saved:'商家工作台',none:'未配置',unavailable:'已保存，暂不可读取'};
+      const keySources={environment:'服务器配置',purchase:'上游采购设置',saved:'商家工作台',none:'未配置',unavailable:'已保存，暂不可读取'};
       const syncStates={
         off:'同步已关闭',missing_key:'缺少查询密钥',key_unavailable:'已保存的密钥无法读取',
         idle:'等待首次查询',ready:'上游库存已同步',failed:'上游库存查询失败',stale:'库存数据已过期'
@@ -309,7 +309,7 @@ window.FoldOnlineMerchant = (() => {
                 spellcheck="false" autocapitalize="none" aria-describedby="stock-settings-key-hint"></label>
               <p class="om-muted" id="stock-settings-key-hint">留空保留当前密钥。密钥保存后仅显示来源。</p>
               <label class="on-field on-check" id="stock-settings-clear" hidden><input type="checkbox" name="clearApiKey">
-                移除已保存的密钥，恢复使用服务器配置</label>
+                移除已保存的密钥，恢复使用默认密钥</label>
               <button type="submit" class="delivery-primary">保存设置</button>
             </fieldset>
             <p role="status" id="stock-settings-result" class="om-muted"></p>
@@ -338,7 +338,7 @@ window.FoldOnlineMerchant = (() => {
       function updateControls() {
         fields.disabled=busy || !current.available;
         apiKey.disabled=clearApiKey.checked;
-        check.disabled=busy || !current.available || !current.enabled || !['environment','saved'].includes(current.keySource);
+        check.disabled=busy || !current.available || !current.enabled || !['environment','purchase','saved'].includes(current.keySource);
       }
       function paint() {
         display('enabled').textContent=current.enabled?'已开启':'已关闭';
@@ -401,6 +401,139 @@ window.FoldOnlineMerchant = (() => {
         } finally {busy=false;if (form.isConnected) updateControls();}
       };
     }
+    function showPurchaseSettings(settings) {
+      const endpoint='/staff/upstream/purchase-settings';
+      const modes={off:'已暂停',live:'正式采购',mock:'模拟采购'};
+      const keySources={environment:'服务器配置',saved:'商家工作台',none:'未配置',unavailable:'已保存，暂不可读取'};
+      const workerStates={ready:'配置已同步',unconfigured:'提货进程配置未就绪',mismatch:'等待提货进程同步',offline:'提货进程离线'};
+      view.innerHTML=`<div class="on-list-head"><h2>上游采购设置</h2>
+        <button type="button" class="delivery-link" id="back-to-upstream">返回上游提货</button></div>
+        <div class="stock-settings-layout">
+          <form id="purchase-settings" class="stock-settings-panel" method="post" autocomplete="off">
+            <fieldset>
+              <legend>采购配置</legend>
+              <label class="on-field">采购模式<select name="mode" aria-describedby="purchase-mode-hint">
+                <option value="default">使用服务器默认值</option>
+                <option value="off">暂停采购</option>
+                <option value="live">开启正式采购</option>
+              </select></label>
+              <p class="om-muted" id="purchase-mode-hint">正式采购会在买家提交提货码后向上游下单。暂停后保留待处理订单。</p>
+              <label class="on-field">采购密钥<input type="password" name="apiKey" maxlength="512" autocomplete="new-password"
+                spellcheck="false" autocapitalize="none" aria-describedby="purchase-key-hint"></label>
+              <p class="om-muted" id="purchase-key-hint">留空保留当前密钥。已付款订单绑定原采购账户，更换密钥后可能暂停处理。</p>
+              <label class="on-field on-check" id="purchase-key-clear" hidden><input type="checkbox" name="clearApiKey">
+                移除已保存的密钥，恢复使用服务器配置</label>
+              <label class="on-field">临时故障重试<select name="retrySafe" aria-describedby="purchase-retry-hint">
+                <option value="default">使用服务器默认值</option>
+                <option value="off">转人工核对</option>
+                <option value="on">已确认上游幂等，允许重试</option>
+              </select></label>
+              <p class="om-muted" id="purchase-retry-hint">仅在上游明确保证同一幂等键不会重复扣款时开启重试。</p>
+              <button type="submit" class="delivery-primary">保存采购设置</button>
+            </fieldset>
+            <p role="status" id="purchase-settings-result" class="om-muted"></p>
+          </form>
+          <section class="stock-settings-panel stock-settings-status" aria-labelledby="purchase-status-heading">
+            <h3 id="purchase-status-heading">运行状态</h3>
+            <dl aria-live="polite">
+              <div><dt>采购模式</dt><dd data-purchase-setting="mode"></dd></div>
+              <div><dt>采购密钥</dt><dd data-purchase-setting="key"></dd></div>
+              <div><dt>提货码签名</dt><dd data-purchase-setting="signing"></dd></div>
+              <div><dt>临时故障</dt><dd data-purchase-setting="retry"></dd></div>
+              <div><dt>提货进程</dt><dd data-purchase-setting="worker"></dd></div>
+              <div><dt>最近在线</dt><dd data-purchase-setting="time"></dd></div>
+            </dl>
+            <div class="on-actions">
+              <button type="button" class="delivery-secondary" id="refresh-purchase-settings">刷新状态</button>
+              <button type="button" class="delivery-link" id="open-inventory-settings">库存同步设置</button>
+            </div>
+            <p class="om-muted">网站和提货进程共用采购配置。刷新状态只读取当前配置和进程状态。</p>
+            <p role="status" id="purchase-status-result" class="om-muted"></p>
+          </section>
+        </div>`;
+      view.querySelector('#back-to-upstream').onclick=()=>choose('upstream');
+      view.querySelector('#open-inventory-settings').onclick=()=>choose('stock-settings');
+      const form=view.querySelector('#purchase-settings'),fields=form.querySelector('fieldset');
+      const {mode,retrySafe,apiKey,clearApiKey}=form.elements;
+      const remove=form.querySelector('#purchase-key-clear'),result=form.querySelector('#purchase-settings-result');
+      const refresh=view.querySelector('#refresh-purchase-settings'),status=view.querySelector('#purchase-status-result');
+      const display=name=>view.querySelector(`[data-purchase-setting="${name}"]`);
+      let current=settings,busy=false;
+      function controls() {
+        fields.disabled=busy || !current.available;
+        apiKey.disabled=clearApiKey.checked;
+        refresh.disabled=busy;
+      }
+      function paint() {
+        const worker=current.health;
+        display('mode').textContent=modes[current.mode] || '—';
+        display('key').textContent=keySources[current.keySource] || '未配置';
+        display('key').dataset.warning=String(current.mode==='live' && !['environment','saved'].includes(current.keySource));
+        display('signing').textContent=current.pickupKeyReady?'已配置':'请检查服务器的提货码签名密钥';
+        display('signing').dataset.warning=String(current.mode==='live' && !current.pickupKeyReady);
+        display('retry').textContent=current.retrySafe?'可按原幂等键重试':'转人工核对';
+        display('worker').textContent=current.mode==='off' && worker?.state==='unconfigured'?'采购已暂停':
+          workerStates[worker?.state] || '尚未取得状态';
+        display('worker').dataset.warning=String(current.mode==='live' && (!current.ready || worker?.state!=='ready'));
+        display('time').textContent=Number.isFinite(worker?.lastSeen)?new Date(worker.lastSeen).toLocaleString('zh-CN',{hour12:false}):'—';
+        controls();
+      }
+      function resetForm() {
+        mode.value=current.override ?? 'default';
+        retrySafe.value=current.retryOverride===null?'default':current.retryOverride?'on':'off';
+        apiKey.value='';
+        clearApiKey.checked=false;
+        remove.hidden=!['saved','unavailable'].includes(current.keySource);
+        paint();
+      }
+      function feedback(target,message,warning=false) {
+        target.textContent=message;
+        target.dataset.warning=String(warning);
+      }
+      clearApiKey.onchange=controls;
+      resetForm();
+      if (!current.available) feedback(result,'当前运行模式下仅可查看采购状态。');
+      form.onsubmit=async event=>{
+        event.preventDefault();
+        if (busy || !current.available) return;
+        const next={revision:current.revision,mode:mode.value==='default'?null:mode.value,
+          retrySafe:retrySafe.value==='default'?null:retrySafe.value==='on'};
+        if (clearApiKey.checked) next.clearApiKey=true;
+        else if (apiKey.value.trim()) next.apiKey=apiKey.value.trim();
+        busy=true;
+        controls();
+        feedback(status,'');
+        feedback(result,'正在保存采购设置。');
+        try {
+          current=await call(endpoint,'PUT',next);
+          if (form.isConnected) {
+            resetForm();
+            feedback(result,'采购设置已保存。');
+          }
+        } catch(error) {
+          if (form.isConnected) feedback(result,error.message,true);
+        } finally {busy=false;if (form.isConnected) controls();}
+      };
+      refresh.onclick=async()=>{
+        if (busy) return;
+        busy=true;
+        controls();
+        feedback(status,'正在读取运行状态。');
+        try {
+          const next=await call(endpoint);
+          if (!form.isConnected) return;
+          if (next.revision!==current.revision) {
+            feedback(status,'设置已在别处更新。重新打开本页即可载入最新配置。',true);
+            return;
+          }
+          current=next;
+          paint();
+          feedback(status,'运行状态已刷新。');
+        } catch(error) {
+          if (form.isConnected) feedback(status,error.message,true);
+        } finally {busy=false;if (form.isConnected) controls();}
+      };
+    }
     function showUpstream(settings,number) {
       drawHealth(settings.health);
       const jobStates={queued:'排队中',processing:'处理中',succeeded:'已完成',failed:'失败',review:'待核对',refunded:'已退回余额'};
@@ -415,7 +548,8 @@ window.FoldOnlineMerchant = (() => {
         upstream_invalid_reference:'上游采购单号无效',upstream_delivery_error:'交付保存失败',
         upstream_unconfigured:'上游提货配置不完整'};
       view.innerHTML=`<div class="on-list-head"><h2>上游提货</h2><div class="on-actions">
-        ${owner?'<button id="open-stock-settings" class="delivery-secondary" type="button">库存同步设置</button>':''}
+        ${owner?`<button id="open-purchase-settings" class="delivery-secondary" type="button">上游采购设置</button>
+        <button id="open-stock-settings" class="delivery-secondary" type="button">库存同步设置</button>`:''}
         <button id="refresh-upstream" class="delivery-secondary" type="button">刷新</button></div></div>
         <p class="om-muted">选择上游采购后，按规格填写上游商品 ID。留空的规格暂停购买。修改映射后，未付款的买家须重新确认商品，已付款订单仍按原映射交付。</p>
         <p class="om-muted">${settings.mode==='mock'?'本地模拟提货只生成示例数据，不会发送任何上游请求。':settings.configured?'正式上游配置已加载，请确认提货进程在线。':'上游提货当前关闭，暂不能签发提货码。'}</p>
@@ -449,7 +583,10 @@ window.FoldOnlineMerchant = (() => {
             ${job.accountBlocked?`<button class="delivery-link" type="button" data-hold="${escape(job.number)}">转人工核对</button>`:''}
             ${job.state==='review'?`<button class="delivery-link" type="button" data-review="${escape(job.number)}">录入核对结果</button>`:''}</div></td></tr>`).join('')}</tbody></table></div>`:'<p class="om-muted">暂无提货码兑换任务。</p>'}`;
       view.querySelector('#refresh-upstream').onclick=()=>choose('upstream',number);
-      if (owner) view.querySelector('#open-stock-settings').onclick=()=>choose('stock-settings');
+      if (owner) {
+        view.querySelector('#open-purchase-settings').onclick=()=>choose('purchase-settings');
+        view.querySelector('#open-stock-settings').onclick=()=>choose('stock-settings');
+      }
       const limits=view.querySelector('#stock-limits'),stockInfo=view.querySelector('#stock-info');
       const reload=view.querySelector('#reload-stock'),stockMode=view.querySelector('#stock-mode');
       const stockIssues={failed:'上游库存查询失败',missing_key:'未配置库存查询密钥',key_unavailable:'已保存的库存查询密钥无法读取',missing:'未查到有效的上游商品库存',
@@ -952,7 +1089,8 @@ window.FoldOnlineMerchant = (() => {
         'upstream.product':'更新商品上游映射','upstream.purchase_queued':'客户兑换提货码',
         'upstream.purchase_review':'上游采购待核对','upstream.purchase_review_resolved':'人工确认上游采购',
         'upstream.purchase_succeeded':'上游采购完成','orders.read':'查看订单详情','orders.attachment':'查看订单附件',
-        'store.contact':'更新客服设置','store.stock_sync':'更新库存同步设置','delivery.retry':'重试本地交付','delivery.failed':'本地交付失败',
+        'store.contact':'更新客服设置','store.stock_sync':'更新库存同步设置','store.purchase_settings':'更新上游采购设置',
+        'delivery.retry':'重试本地交付','delivery.failed':'本地交付失败',
         'staff.invited':'创建员工','staff.role_changed':'修改员工角色','staff.enabled':'启用员工',
         'staff.disabled':'停用员工','staff.setup_reissued':'重发员工设置码',
         'account.recovery_issued':'生成账户恢复码','account.password_changed':'修改账户密码',
@@ -1007,6 +1145,10 @@ window.FoldOnlineMerchant = (() => {
         if (section==='stock-settings' && owner) {
           const settings=await call('/staff/upstream/stock/settings');
           if (usable()) showStockSettings(settings);
+        }
+        if (section==='purchase-settings' && owner) {
+          const settings=await call('/staff/upstream/purchase-settings');
+          if (usable()) showPurchaseSettings(settings);
         }
         if (section==='finance') {const data=await Promise.all([call('/staff/reconciliation'),call('/session')]);if (usable()) showFinance(...data);}
         if (section==='logs') {if (usable()) showAudit();}

@@ -132,9 +132,13 @@ node --test server/shop.test.js server/alipay.test.js server/finance.test.js
 
 店主或运营进入「商家工作台 → 上游提货」，为每件本店商品选择「本地库存」或「上游采购」。选择上游采购时必须填写上游商品 ID，否则目录显示不可购买且服务端拒绝订单，不会退回本地库存。订单用余额支付成功后，系统为该订单签发提货码。买家在订单交付页复制提货码，打开 `/pickup` 提交后，系统才会将对应上游商品 ID 和订单数量送入采购队列。状态查询通过 POST 请求体传码，避免将凭证写入 URL 日志。独立提货进程完成请求后保存 JSON，提货页以可展开的结构显示结果。重复提交同一码会读取原任务状态，不会新建采购。
 
-正式启用前，在 API 服务和提货进程的受控环境中配置相同的提货码密钥组及活动版本，并设置相同的 `FOLD_UPSTREAM_API_KEY`。旧配置 `FOLD_PICKUP_CODE_SECRET` 继续作为 `v1` 使用。轮换时通过 `FOLD_PICKUP_CODE_SECRETS` 提供 JSON 密钥组，例如 `{"v1":"旧的32字节以上随机密钥","v2":"新的32字节以上随机密钥"}`，再将 `FOLD_PICKUP_CODE_ACTIVE_VERSION` 设为 `v2`。保留历史版本密钥，直到对应订单不再需要查看提货码。密钥不应写入仓库、商品数据、浏览器代码或日志。
+普通模式下，店主可在「商家工作台 → 上游采购设置」开启或暂停采购、管理 API 密钥、设置临时故障重试。页面显示提货码签名和提货进程的状态，刷新状态只读取本店数据库。网站与提货进程需运行同一版本、连接同一数据库，并能读取配套的 `.purchase-key` 文件。页面保存的采购密钥以 AES-GCM 加密，解密文件如 `/data/store.sqlite.purchase-key`。备份恢复时请同时保留数据库及此文件。页面和操作日志只显示密钥来源。
 
-真实采购默认关闭。核验配置后须同时设置 `FOLD_UPSTREAM_PURCHASE_MODE=live` 和 `FOLD_UPSTREAM_PURCHASES_ENABLED=1` 才会启用。上游的 `Idempotency-Key` 使用本地订单生成的稳定值。默认遇到超时或不确定响应会进入「待核对」。只有上游明确保证相同幂等键可防止重复扣款时，才设置 `FOLD_UPSTREAM_IDEMPOTENCY_CONFIRMED=1`。此开关仅允许网络中断、HTTP 429 和 5xx 等临时故障按原键重试，交付数据不符直接转人工核对。
+正式启用前，在 API 服务和提货进程配置相同的提货码密钥组及活动版本。旧配置 `FOLD_PICKUP_CODE_SECRET` 继续作为 `v1` 使用。轮换时通过 `FOLD_PICKUP_CODE_SECRETS` 提供 JSON 密钥组，例如 `{"v1":"旧的32字节以上随机密钥","v2":"新的32字节以上随机密钥"}`，再将 `FOLD_PICKUP_CODE_ACTIVE_VERSION` 设为 `v2`。保留历史版本密钥，直到对应订单不再需要查看提货码。
+
+真实采购默认关闭。选择使用服务器配置时，既有的 `FOLD_UPSTREAM_PURCHASE_MODE=live` 和 `FOLD_UPSTREAM_PURCHASES_ENABLED=1` 继续控制默认模式，`FOLD_UPSTREAM_API_KEY` 提供默认密钥。页面保存的采购模式和密钥分别覆盖默认值。采购任务正在处理时，须等任务结束后再切换生效配置。保存后可刷新状态，等提货进程显示「配置已同步」再接单。
+
+上游的 `Idempotency-Key` 使用本地订单生成的稳定值。默认遇到超时或不确定响应会进入「待核对」。只有上游明确保证相同幂等键可防止重复扣款时，才在页面启用重试，或在部署配置中设 `FOLD_UPSTREAM_IDEMPOTENCY_CONFIRMED=1`。重试适用于网络中断、HTTP 429 和 5xx 等临时故障。交付数据不符直接转人工核对。
 
 多规格商品按规格分别绑定。升级时，旧商品已有规格继承原共用 ID，请在恢复接单前逐项确认。新加规格或留空的规格暂停销售。修改绑定会使旧结算页失效。已付款订单继续使用付款时的商品 ID 与数量。
 
@@ -150,7 +154,7 @@ node --test server/shop.test.js server/alipay.test.js server/finance.test.js
 
 普通模式下，店主可以在「商家工作台 → 库存同步设置」选择跟随部署配置、启用上游同步或使用手动库存。保存后立即生效。开启同步后，可在同页检查连接。此设置仅用于读取库存。模拟验收和支付宝联调继续使用各自的库存模式。
 
-店主可填写专用于库存查询的上游密钥。已有密钥可留空保留，移除保存的密钥后会使用 API 服务环境中的 `FOLD_UPSTREAM_API_KEY`。页面只显示密钥来源及查询状态，操作日志记录变更类型。API 服务通过 `GET https://canboso.com/api/v2/telegram-buyer/products` 查询库存，浏览器只向本店查询。代理和调试日志应省略含密钥的完整查询地址。
+店主可填写专用于库存查询的上游密钥。留空可保留当前设置。移除专用密钥后，库存查询会优先使用采购设置页保存的有效密钥，其次使用 API 服务环境中的 `FOLD_UPSTREAM_API_KEY`。页面只显示密钥来源及查询状态，操作日志记录变更类型。API 服务通过 `GET https://canboso.com/api/v2/telegram-buyer/products` 查询库存，浏览器只向本店查询。代理和调试日志应省略含密钥的完整查询地址。
 
 页面保存的库存查询密钥以 AES-GCM 加密。解密文件的路径是在数据库路径后附加 `.stock-key`，例如 `/data/store.sqlite.stock-key`。请使用持久存储，并为该文件设置只允许 API 服务账户读取的权限。恢复时同时准备数据库备份和配套密钥文件。密钥文件丢失时，店主可重新填写库存查询密钥。
 

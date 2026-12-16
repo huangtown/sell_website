@@ -5,7 +5,8 @@ const {fulfillment}=require('./fulfillment');
 const {commerce}=require('./commerce');
 const {loadConfigured}=require('./alipay');
 const {alipayRecharges}=require('./alipay-recharges');
-const {upstreamFulfillment,configuredPurchaseMode}=require('./upstream-fulfillment');
+const {managedUpstream,configuredPurchaseMode}=require('./upstream-fulfillment');
+const {purchaseSettings}=require('./purchase-settings');
 const {scheduleBackups}=require('./backups');
 
 if (require.main===module) {
@@ -15,7 +16,11 @@ if (require.main===module) {
   verifyMode(db,mode);
   const goods=catalog(db,{sandbox:sandbox||alipay});
   const service=fulfillment(db,goods);
-  const upstream=upstreamFulfillment(db,goods,{purchaseMode:configuredPurchaseMode({sandbox,alipay})});
+  const purchaseConfig=purchaseSettings(db,{
+    filename,available:!sandbox && !alipay,purchaseMode:configuredPurchaseMode({sandbox,alipay}),
+    apiKey:process.env.FOLD_UPSTREAM_API_KEY,retrySafe:process.env.FOLD_UPSTREAM_IDEMPOTENCY_CONFIRMED==='1'
+  });
+  const upstream=managedUpstream(db,goods,purchaseConfig);
   const payments=provider?alipayRecharges(db,commerce(db,goods,{alipay:provider}),provider):null;
   let timer,paymentTimer,stopping=false,checking=false,working=false,closed=false;
   let preferUpstream=false;
