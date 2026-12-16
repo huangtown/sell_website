@@ -132,6 +132,26 @@ test('concurrent checkouts for different local products cannot claim the same fi
   assert.equal((await stock()).available,0);
 });
 
+test('a revoked order leaves the pending pool while a manual cap stays debited until a verified refund',async t=>{
+  const {shop,owner,quote,buy,stock,db,set,refresh}=await fixture(t);
+  await set({available:3});
+  const paid=await buy(await quote(undefined,2));
+  shop.upstream.redeem(paid.pickupCode);
+  db.run("UPDATE upstream_purchase_jobs SET state='processing',started_at=0,attempts=1 WHERE order_id=?",paid.number);
+  await shop.upstream.runOne();
+  assert.equal((await stock()).pending,2);
+  shop.upstream.revokeCode(owner,paid.number,{reason:'结束本次提货'});
+  const closed=(await refresh()).rows[0];
+  assert.equal(closed.pending,0);
+  assert.equal(closed.manualAvailable,1);
+  assert.equal(closed.available,1);
+  const audit={confirmedNotPurchased:true,reason:'核实上游未成交'};
+  shop.refunds.refund(owner,paid.number,audit);
+  assert.equal((await stock()).available,3);
+  assert.equal(shop.refunds.refund(owner,paid.number,audit).replayed,true);
+  assert.equal((await stock()).manualAvailable,3);
+});
+
 test('an older supplier snapshot cannot make fulfilled units available again when delivery finishes mid-refresh',async t=>{
   const {shop,quote,buy,refresh,stock,requests,supplier,primary}=await fixture(t);
   const paid=await buy(await quote(primary,2));

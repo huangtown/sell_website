@@ -2,7 +2,7 @@ window.FoldPurchaseArchive=(()=>{
   'use strict';
   const endpoint='/staff/upstream/purchases';
   const outcomes={succeeded:'成功',review:'待核对',retry:'等待重试',interrupted:'处理中断',late:'迟到响应',unknown:'结果未知'};
-  const orders={succeeded:'已交付',refunded:'已退回余额',review:'待核对',queued:'排队中',processing:'处理中',failed:'未完成'};
+  const orders={succeeded:'已交付',refunded:'已退回余额',revoked:'已结束 · 提货码已作废',review:'待核对',queued:'排队中',processing:'处理中',failed:'未完成'};
   const sources={upstream:'上游采购',mock:'模拟采购',manual:'人工补录',legacy:'历史记录'};
   const dateTime=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',
     day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
@@ -147,7 +147,7 @@ window.FoldPurchaseArchive=(()=>{
             <td><strong>${escape(row.title)} · ${escape(row.variant)} × ${escape(row.quantity)}</strong><small>${escape(row.buyer)}</small></td>
             <td class="pa-ids"><span>${escape(row.number)}</span><small>上游单号 ${escape(row.purchaseReference ?? '—')}</small></td>
             <td>${time(row.date)}<small>${escape(origin(row))}</small></td>
-            <td>${badge(row)}<small>${row.hasJson?'含 JSON':'仅摘要'}</small></td>
+            <td>${badge(row)}<small>${row.hasJson?'含 JSON':'仅摘要'}</small>${row.orderState==='revoked'?'<small>'+orders.revoked+'</small>':''}</td>
             <td><button type="button" class="delivery-link" data-record="${index}">详情</button>
               <button type="button" class="delivery-link" data-related="${index}">查看同单</button></td></tr>`).join('')}
           </tbody></table></div>

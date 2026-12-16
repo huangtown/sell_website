@@ -39,7 +39,8 @@ function deliveryHealth(db,{mode,ready,configHash,account}) {
       min(CASE WHEN j.state='queued' THEN j.run_after WHEN j.state='processing' THEN j.started_at END) AS oldest
       FROM pickup_codes c LEFT JOIN upstream_purchase_jobs j ON j.order_id=c.order_id
       WHERE (j.state IS NULL OR j.state<>'succeeded') AND NOT EXISTS
-        (SELECT 1 FROM order_refunds r WHERE r.order_id=c.order_id)`,account);
+        (SELECT 1 FROM order_refunds r WHERE r.order_id=c.order_id)
+        AND NOT EXISTS (SELECT 1 FROM pickup_revocations v WHERE v.order_id=c.order_id)`,account);
     const active=pending.outstanding>0 || !!db.get(`SELECT 1 FROM product_fulfillment f JOIN products p
       ON p.id=f.product_id WHERE p.listed=1 AND f.mode='upstream' LIMIT 1`);
     const local=db.get(`SELECT min(run_after) AS oldest FROM delivery_jobs

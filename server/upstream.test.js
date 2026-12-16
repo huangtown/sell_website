@@ -263,7 +263,7 @@ test('confirmed idempotency permits a transient retry with the original key, the
   assert.equal(shop.db.get("SELECT count(*) AS n FROM wallet_entries WHERE kind='purchase' AND ref=?",number).n,1);
 });
 
-test('authorized staff revoke a failed retry once and retain the verified-refund workflow',async t=>{
+test('revoking a failed retry closes the order once, with a separate verified refund still possible',async t=>{
   const {shop,client,calls}=await start(t,{purchaseMode:'live',retrySafe:true,
     fetchImpl:async()=>Response.json({error:'fixture timeout'},{status:503})});
   const owner=client(),operations=client(),buyer=client();
@@ -284,18 +284,30 @@ test('authorized staff revoke a failed retry once and retain the verified-refund
   assert.equal((await owner(revokePath,'POST',{reason})).status,409);
   assert.equal((await shop.upstream.runOne()).state,'queued');
   assert.equal((await owner(revokePath,'POST',{reason:' '})).status,400);
-  const results=await Promise.all([owner(revokePath,'POST',{reason}),operations(revokePath,'POST',{reason})]);
+  assert.equal((await owner(revokePath,'POST',{reason,closureNote:'x'.repeat(501)})).status,400);
+  const closureNote='本次提货已结束。\n请保留订单号。';
+  const results=await Promise.all([owner(revokePath,'POST',{reason,closureNote}),operations(revokePath,'POST',{reason,closureNote})]);
   assert.deepEqual(results.map(result=>result.status),[200,200]);
   assert.equal(results.filter(result=>result.data.replayed).length,1);
   const revokedAt=results[0].data.pickupRevokedAt;
   assert.equal(results[1].data.pickupRevokedAt,revokedAt);
   assert.ok(Number.isSafeInteger(revokedAt));
   const job=shop.upstream.jobs(number)[0];
-  assert.equal(job.state,'review');
+  assert.equal(job.state,'revoked');
+  assert.equal(job.closureNote,closureNote);
+  assert.equal(job.completedAt,revokedAt);
   assert.equal(job.pickupRevokedAt,revokedAt);
   assert.equal(job.attempts,1);
   assert.equal(job.errorCode,'upstream_http_transient');
   assert.throws(()=>shop.db.run("UPDATE upstream_purchase_jobs SET state='queued' WHERE order_id=?",number),/pickup code revoked/);
+  assert.throws(()=>shop.db.run("UPDATE upstream_purchase_jobs SET state='succeeded' WHERE order_id=?",number),/pickup code revoked/);
+  assert.throws(()=>shop.db.run("UPDATE delivery_jobs SET state='delivered' WHERE order_id=?",number),/pickup code revoked/);
+  assert.equal(shop.upstream.health.report().review,0);
+  assert.equal(shop.upstream.stock()[0].pending,0);
+  const archived=(await owner('/api/staff/upstream/purchases?q='+number)).data.rows;
+  assert.equal(archived.length,1);
+  assert.equal(archived[0].state,'retry');
+  assert.equal(archived[0].orderState,'revoked');
   assert.equal(await shop.upstream.runOne(),null);
   assert.equal(calls.length,1);
   for (const route of ['status','redeem']) {
@@ -303,10 +315,24 @@ test('authorized staff revoke a failed retry once and retain the verified-refund
     assert.deepEqual(result.data,{number,state:'revoked'});
   }
   const record=await buyer('/api/orders/purchase/'+number);
-  assert.equal(record.data.summary.status,'review');
+  assert.equal(record.data.summary.status,'revoked');
+  assert.equal(record.data.snapshot.fulfillment.status,'revoked');
+  assert.equal(record.data.snapshot.closureNote,closureNote);
+  assert.equal(record.data.snapshot.fulfillment.error,undefined);
   assert.equal(record.data.snapshot.pickup,undefined);
   assert.equal(record.data.snapshot.pickupRevokedAt,revokedAt);
   assert.ok(!JSON.stringify(record.data).includes(reason));
+  assert.equal((await buyer('/api/orders/purchase?status=review')).data.count,0);
+  assert.equal((await buyer('/api/orders/purchase?status=revoked')).data.totalCents,2000);
+  assert.equal((await owner('/api/staff/orders/purchase?status=revoked')).data.count,1);
+  const staffView=(await owner('/api/staff/orders/purchase/'+number)).data;
+  assert.equal(staffView.snapshot.pickupRevocationReason,reason);
+  assert.equal(staffView.requiresRefundConfirmation,true);
+  const account=(await buyer('/api/session')).data.account;
+  const next=await buyer('/api/checkout','POST',{buyerId:account.id,productId:product.id});
+  assert.equal(next.status,200);
+  assert.notEqual(next.data.requestId,requestId);
+  assert.equal(next.data.number,undefined);
   const replay=await buyer('/api/purchases','POST',{requestId,productId:product.id,sku:product.variants[0].id,
     quantity:2,revision:product.revision,amountCents:2000,answers:{}});
   assert.deepEqual(replay.data,{number});
@@ -315,14 +341,19 @@ test('authorized staff revoke a failed retry once and retain the verified-refund
   assert.equal(logs.length,1);
   assert.ok(logs[0].actor_id && logs[0].created_at);
   assert.equal(JSON.parse(logs[0].details).reason,reason);
+  assert.equal(JSON.parse(logs[0].details).closureNote,closureNote);
   const refundPath='/api/staff/orders/purchase/'+number+'/refund';
   assert.equal((await owner(refundPath,'POST',{reason:'退额'})).data.code,'refund_confirmation_required');
   assert.equal((await owner(refundPath,'POST',{reason:'核实上游未成交',confirmedNotPurchased:true})).status,200);
   assert.equal((await buyer('/api/wallet')).data.balanceCents,5000);
   assert.deepEqual(shop.upstream.status(pickupCode),{number,state:'refunded'});
+  const completed=(await buyer('/api/orders/purchase/'+number)).data;
+  assert.equal(completed.summary.status,'refunded');
+  assert.equal(completed.snapshot.closureNote,closureNote);
+  assert.equal(completed.snapshot.pickupRevocationReason,undefined);
 });
 
-test('revocation waits for an in-flight attempt and keeps certified manual goods behind buyer login',async t=>{
+test('revocation waits for an in-flight attempt and permanently ends delivery even with an old review form',async t=>{
   const started=Promise.withResolvers(),finish=Promise.withResolvers();
   const {shop,client,calls}=await start(t,{purchaseMode:'live',fetchImpl:async()=>{
     started.resolve();
@@ -346,14 +377,19 @@ test('revocation waits for an in-flight attempt and keeps certified manual goods
     finish.resolve(Response.json({...validResult,items:[]}));
   }
   assert.equal((await active).state,'review');
+  assert.equal(shop.upstream.health.report().review,1);
   assert.equal((await owner(revokePath,'POST',{reason:'停止使用原码'})).status,200);
-  assert.equal((await owner('/api/staff/upstream/orders/'+number+'/resolve','POST',{
+  assert.equal(shop.upstream.health.report().review,0);
+  const resolution=await owner('/api/staff/upstream/orders/'+number+'/resolve','POST',{
     confirmedPurchase:true,result:validResult,note:'已核实完整出货'
-  })).status,200);
+  });
+  assert.equal(resolution.status,409);
+  assert.equal(resolution.data.code,'pickup_revoked');
   const detail=(await buyer('/api/orders/purchase/'+number)).data;
-  assert.equal(detail.summary.status,'delivered');
+  assert.equal(detail.summary.status,'revoked');
+  assert.equal(detail.snapshot.closureNote,'提货码已作废，订单已结束。');
   assert.equal(detail.snapshot.pickup,undefined);
-  assert.match(JSON.stringify(detail.snapshot.fulfillment.rows),/CHECKED-01/);
+  assert.equal(detail.snapshot.fulfillment.rows,undefined);
   const publicView=await client()('/api/pickup/status','POST',{code:pickupCode});
   assert.deepEqual(publicView.data,{number,state:'revoked'});
   assert.equal((await client()('/api/orders/purchase/'+number)).status,401);

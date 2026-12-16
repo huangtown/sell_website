@@ -196,3 +196,45 @@ test('a configurable idempotency prefix leaves prior orders and their retries un
   assert.match(requests[3].requestKey,/^fold_[0-9a-f]{64}$/);
   assert.doesNotMatch(JSON.stringify(shop.db.all("SELECT details FROM audit_log WHERE action='store.purchase_settings'")),/seller-stock-v[12]/);
 });
+
+test('the next paid order sends the exact configured header once per order and reuses it for retries',async t=>{
+  let attempts=0;
+  const {shop,call,save,buy,requests}=await fixture(t,{send:result=>
+    ++attempts===1?Response.json({error:'temporary fixture failure'},{status:503}):result()});
+  const exact='manual-request-ABCD9';
+  const saved=await save(0,'live',{apiKey:keys.first,retrySafe:true,nextIdempotencyKey:exact});
+  assert.equal(saved.nextIdempotencyKeyState,'saved');
+  assert.match(saved.nextIdempotencyKeyPreview,/^manu.+BCD9$/);
+  assert.ok(!JSON.stringify(saved).includes(exact));
+  const stored=()=>shop.db.get("SELECT data FROM store_options WHERE key='supplier_purchase_settings'").data;
+  assert.ok(!stored().includes(exact));
+  shop.upstream.health.heartbeat();
+
+  // A failed commit must leave the manual header available for the next successful order.
+  shop.db.run(`CREATE TRIGGER fixture_checkout_failure BEFORE INSERT ON delivery_jobs
+    BEGIN SELECT RAISE(ABORT,'fixture checkout failed'); END`);
+  assert.throws(buy,/fixture checkout failed/);
+  assert.equal((await call(purchasePath)).nextIdempotencyKeyState,'saved');
+  shop.db.run('DROP TRIGGER fixture_checkout_failure');
+
+  const first=buy();
+  assert.equal(shop.db.get('SELECT idempotency_key AS key FROM pickup_codes WHERE order_id=?',first.number).key,exact);
+  const consumed=await call(purchasePath);
+  assert.equal(consumed.nextIdempotencyKeyState,'auto');
+  assert.equal(consumed.nextIdempotencyKeyPreview,null);
+  assert.ok(consumed.revision>saved.revision);
+  assert.equal((await save(saved.revision,'live',{retrySafe:true,nextIdempotencyKey:exact},409)).code,'purchase_settings_changed');
+  assert.equal((await save(consumed.revision,'live',{retrySafe:true,nextIdempotencyKey:exact},409)).code,'purchase_idempotency_key_reused');
+
+  shop.upstream.redeem(first.pickupCode);
+  assert.equal((await shop.upstream.runOne()).state,'queued');
+  shop.db.run('UPDATE upstream_purchase_jobs SET run_after=0 WHERE order_id=?',first.number);
+  assert.equal((await shop.upstream.runOne()).state,'succeeded');
+  assert.deepEqual(requests.slice(0,2),[{key:keys.first,requestKey:exact},{key:keys.first,requestKey:exact}]);
+
+  const second=buy();
+  shop.upstream.redeem(second.pickupCode);
+  assert.equal((await shop.upstream.runOne()).state,'succeeded');
+  assert.match(requests[2].requestKey,/^fold_[0-9a-f]{64}$/);
+  assert.doesNotMatch(JSON.stringify(shop.db.all("SELECT details FROM audit_log WHERE action='store.purchase_settings'")),/manual-request-ABCD9/);
+});

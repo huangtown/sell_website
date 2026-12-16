@@ -3,7 +3,7 @@ window.FoldOrderCenter = (() => {
   const time = new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
   const fmt = value => Number.isFinite(value) ? time.format(value) : '—';
   const normalize = text => text.normalize('NFKC').toLowerCase().trim();
-  const states = {pending:'待到账',expired:'已过期',credited:'已入账',processing:'提货中',delivered:'已交付',failed:'提货待处理',review:'待核对',verifying:'渠道确认中',refunded:'已退回余额'};
+  const states = {pending:'待到账',expired:'已过期',credited:'已入账',processing:'提货中',delivered:'已交付',failed:'提货待处理',review:'待核对',verifying:'渠道确认中',revoked:'已结束 · 提货码已作废',refunded:'已退回余额'};
   const label = row => {
     if (row.kind==='purchase' && row.status==='pending') return '待付款';
     if (row.kind==='purchase' && row.status==='review') return '提货待核对';
@@ -24,9 +24,9 @@ window.FoldOrderCenter = (() => {
   function pair(list,name,value) { list.append(el('dt','',name),el('dd','',value)); }
   function deliveryMessage(status,order,merchant,canOperate) {
     if (status==='refunded') return '订单已取消，原提货码已作废。款项已退回店内余额。';
+    if (status==='revoked') return order.closureNote || '商家已作废提货码，订单已结束。';
     if (status==='review') {
-      if (!merchant) return order.pickupRevokedAt!=null?'原提货码已作废，订单仍在核对中。如需帮助请联系客服。':
-        '已付款，提货结果待商家核对。请勿重复下单，如需帮助请联系客服。';
+      if (!merchant) return '已付款，提货结果待商家核对。请勿重复下单，如需帮助请联系客服。';
       return canOperate ? '请到「商家工作台 → 上游提货」按订单号核对，确认采购成功后再录入核对结果。请勿重复采购。' :
         '请将订单号交给店主或运营核对上游采购结果。';
     }
@@ -36,8 +36,9 @@ window.FoldOrderCenter = (() => {
   }
   function refundPanel(record,refundOrder,afterRefund) {
     const order=record.summary,verify=record.requiresRefundConfirmation;
+    const closed=order.status==='revoked';
     const panel=el('details','om-refund');
-    panel.append(el('summary','', '取消订单并退回余额'));
+    panel.append(el('summary','',closed?'退回店内余额':'取消订单并退回余额'));
     const form=el('form');
     const reason=el('textarea');
     reason.rows=3;
@@ -48,7 +49,8 @@ window.FoldOrderCenter = (() => {
     const confirm=el('label','om-refund-check'),check=el('input');
     check.type='checkbox';
     check.required=true;
-    confirm.append(check,el('span','',verify?'我已核实上游未成交，确认作废提货码并全额退回。':'我已核对原单，确认作废提货码并全额退回。'));
+    const verified=verify?'我已核实上游未成交':'我已核对原单';
+    confirm.append(check,el('span','',verified+(closed?'，确认全额退回。':'，确认作废提货码并全额退回。')));
     const feedback=el('p','on-error');
     feedback.setAttribute('role','alert');
     const submit=el('button','delivery-primary','确认退回 '+money(order.amount));
@@ -78,7 +80,7 @@ window.FoldOrderCenter = (() => {
   }
   function detail(container,record,{merchant,answers,openDelivery,openCashier,openSupport,retryDelivery,refundOrder,afterRefund}) {
     const {summary:r,snapshot:s}=record;
-    const goods=r.kind==='purchase',paid=goods && ['delivered','processing','failed','review'].includes(r.status);
+    const goods=r.kind==='purchase',paid=goods && ['delivered','processing','failed','review','revoked'].includes(r.status);
     container.replaceChildren();
     const head=el('header','om-detail-head');
     head.append(badge(r),el('h3','',r.title),el('strong','om-amount',money(r.amount)));
@@ -103,8 +105,10 @@ window.FoldOrderCenter = (() => {
         if (s.refund.actor) pair(list,'经办人',s.refund.actor);
         if (s.refund.reason) pair(list,'内部记录',s.refund.reason);
       }
-      if (s.fulfillment?.completedAt) pair(list,'交付时间',fmt(s.fulfillment.completedAt));
-      if (s.pickupRevokedAt!=null) pair(list,'提货码作废时间',fmt(s.pickupRevokedAt));
+      if (r.status==='delivered' && s.fulfillment?.completedAt) pair(list,'交付时间',fmt(s.fulfillment.completedAt));
+      if (s.pickupRevokedAt!=null) pair(list,r.status==='revoked'?'结束时间':'提货码作废时间',fmt(s.pickupRevokedAt));
+      if (merchant && s.pickupRevocationReason) pair(list,'内部作废原因',s.pickupRevocationReason);
+      if (r.status!=='revoked' && s.closureNote) pair(list,'作废说明',s.closureNote);
     } else {
       pair(list,'充值渠道',r.method);
       if (typeof record.demo==='boolean') pair(list,'收款入口',record.demo?'内置演示码':record.sandboxProvider?'支付宝官方沙箱':'商家上传');
@@ -117,7 +121,7 @@ window.FoldOrderCenter = (() => {
       const submitted=answers(s);
       if (submitted) container.append(submitted);
       const section=el('section','om-detail-section');
-      section.append(el('h3','','交付记录'));
+      section.append(el('h3','',r.status==='revoked'?'订单结束说明':'交付记录'));
       if (r.status==='delivered') {
         const payload=s.fulfillment?.rows ? s.fulfillment :
           {columns:['提货码'],rows:(s.keys || (s.key?[s.key]:[])).map(key=>[key])};
@@ -130,7 +134,7 @@ window.FoldOrderCenter = (() => {
       container.append(section);
     }
     if (merchant && record.canRefund && refundOrder) container.append(refundPanel(record,refundOrder,afterRefund));
-    if (!merchant && r.status!=='refunded') container.append(action(goods ? (r.status==='processing' && s.pickup?.state!=='issued'?'查看提货进度':'打开交付页') :
+    if (!merchant && !['refunded','revoked'].includes(r.status)) container.append(action(goods ? (r.status==='processing' && s.pickup?.state!=='issued'?'查看提货进度':'打开交付页') :
       (r.status==='pending'?'继续充值':r.status==='verifying'?'查看进度':'查看充值凭证'),'delivery-primary',()=>goods?openDelivery(r.number):openCashier(r.number)));
     if (!merchant && openSupport) container.append(action('联系客服','delivery-secondary',()=>openSupport(r.number)));
     if (merchant && goods && r.status==='failed' && s.fulfillment?.provider==='local' && retryDelivery) {
@@ -194,12 +198,16 @@ window.FoldOrderCenter = (() => {
       if (!holder) return;
       dialog.classList.add('is-order-detail');
       active={owner:row.owner,number:row.number,status:rec.summary.status}; stamp=signature;
-      detail(holder,rec,{...api,merchant,afterRefund:()=>{if (!disposed && active?.number===row.number) refresh();}});
+      detail(holder,rec,{...api,merchant,afterRefund:()=>{
+        if (disposed || active?.number!==row.number) return;
+        if (active.status==='revoked') openDetail(row,true);
+        refresh();
+      }});
     }
     function chooseKind(kind) {
       settings.kind=kind;
       tabs.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.kind===kind)));
-      const opts=kind==='purchase'?['processing','delivered',...(api.list?['failed','review','refunded']:merchant?['pending','expired']:[])]:['pending','credited','expired',...(api.list?['verifying','review']:[])];
+      const opts=kind==='purchase'?['processing','delivered',...(api.list?['failed','review','revoked','refunded']:merchant?['pending','expired']:[])]:['pending','credited','expired',...(api.list?['verifying','review']:[])];
       state.replaceChildren(new Option('全部状态',''),...opts.map(s=>new Option(label({kind,status:s}),s)));
       state.value=settings.status;
       if (state.selectedIndex===-1) state.value=settings.status='';

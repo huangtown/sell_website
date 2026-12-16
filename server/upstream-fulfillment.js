@@ -28,6 +28,7 @@ function upstreamFulfillment(db,catalog,{
   inventory,
   apiKey=process.env.FOLD_UPSTREAM_API_KEY,
   idempotencyPrefix='fold',
+  reserveIdempotencyKey,
   purchaseMode=configuredPurchaseMode(),
   requireWorker=purchaseMode==='live',
   fetchImpl=globalThis.fetch,
@@ -98,10 +99,12 @@ function upstreamFulfillment(db,catalog,{
 
   function jobs(orderNumber='') {
     const number=rules.text(orderNumber,'订单号',120,{optional:true});
-    return db.all(`SELECT j.order_id AS number,CASE WHEN r.order_id IS NULL THEN j.state ELSE 'refunded' END AS state,
+    return db.all(`SELECT j.order_id AS number,
+      CASE WHEN r.order_id IS NOT NULL THEN 'refunded'
+           WHEN v.order_id IS NOT NULL AND j.state<>'succeeded' THEN 'revoked' ELSE j.state END AS state,
       (r.order_id IS NULL AND j.state='queued' AND c.purchase_account IS NOT ?) AS accountBlocked,
       j.resolution,j.attempts,j.error_code AS errorCode,j.evidence,${lastReference} AS purchaseReference,j.started_at AS startedAt,
-      j.completed_at AS completedAt,c.idempotency_key AS requestKey,v.created_at AS pickupRevokedAt,
+      j.completed_at AS completedAt,c.idempotency_key AS requestKey,v.created_at AS pickupRevokedAt,v.closure_note AS closureNote,
       o.created_at AS date,u.username AS buyer,json_extract(o.snapshot,'$.title') AS title,
       json_extract(o.snapshot,'$.variantName') AS variant,c.quantity,c.upstream_product_id AS upstreamProductId
       FROM upstream_purchase_jobs j JOIN orders o ON o.id=j.order_id
@@ -173,9 +176,10 @@ function upstreamFulfillment(db,catalog,{
     const reserved=reserveUpstreamStock(db,mapping.upstream_product_id,quantity,inventory);
     const code=pickupCode(orderNumber);
     const codeHash=hash(code);
+    const requestKey=(purchaseMode==='live'?reserveIdempotencyKey?.():null) ?? idempotencyKey(orderNumber);
     db.run(`INSERT INTO pickup_codes(code_hash,order_id,upstream_product_id,quantity,idempotency_key,created_at,
       secret_version,stock_reserved,purchase_account) VALUES(?,?,?,?,?,?,?,?,?)`,codeHash,orderNumber,
-      mapping.upstream_product_id,quantity,idempotencyKey(orderNumber),now(),activeVersion,Number(reserved),account);
+      mapping.upstream_product_id,quantity,requestKey,now(),activeVersion,Number(reserved),account);
     return {code};
   }
 
@@ -246,6 +250,7 @@ function upstreamFulfillment(db,catalog,{
     requireThat(['owner','operations'].includes(actor?.role),403,'仅店主或运营可作废提货码。');
     const number=rules.text(orderNumber,'订单号',120);
     const reason=rules.text(input?.reason,'作废原因',500);
+    const closureNote=rules.text(input.closureNote ?? '','订单结束说明',500,{optional:true}) || '提货码已作废，订单已结束。';
     return db.transaction(()=>{
       requireThat(db.get('SELECT 1 FROM users WHERE id=? AND role=? AND enabled=1 AND setup_pending=0',actor.id,actor.role),
         403,'当前账户的操作权限已变更，请重新登录。');
@@ -259,12 +264,14 @@ function upstreamFulfillment(db,catalog,{
           AND (p.state IN ('review','failed') OR (p.state='queued' AND p.attempts>0))`,number);
       requireThat(job,409,'仅可作废提货失败或待核对订单的提货码，请刷新任务后重试。','pickup_not_revocable');
       const pickupRevokedAt=now();
-      if (job.state!=='review') {
-        db.run("UPDATE upstream_purchase_jobs SET state='review',completed_at=? WHERE order_id=?",pickupRevokedAt,number);
-        db.run("UPDATE delivery_jobs SET state='failed',last_error='上游结果待核对。' WHERE order_id=?",number);
-      }
-      db.run('INSERT INTO pickup_revocations(order_id,actor_id,reason,created_at) VALUES(?,?,?,?)',number,actor.id,reason,pickupRevokedAt);
-      catalog.audit(actor,'upstream.pickup_revoked',number,{reason,previousState:job.state,attempts:job.attempts});
+      db.run('INSERT INTO pickup_revocations(order_id,actor_id,reason,created_at,closure_note) VALUES(?,?,?,?,?)',
+        number,actor.id,reason,pickupRevokedAt,closureNote);
+      db.run("UPDATE upstream_purchase_jobs SET state='failed',completed_at=? WHERE order_id=?",pickupRevokedAt,number);
+      db.run("UPDATE delivery_jobs SET state='failed',completed_at=?,last_error='提货码已作废，订单已结束。' WHERE order_id=?",
+        pickupRevokedAt,number);
+      db.run(`UPDATE checkout_attempts SET seen_at=? WHERE seen_at IS NULL AND (user_id,id)=
+        (SELECT user_id,request_id FROM orders WHERE id=?)`,pickupRevokedAt,number);
+      catalog.audit(actor,'upstream.pickup_revoked',number,{reason,closureNote,previousState:job.state,attempts:job.attempts});
       return {number,state:'revoked',pickupRevokedAt};
     });
   }
@@ -318,7 +325,8 @@ function upstreamFulfillment(db,catalog,{
       (resolution==='manual' && job.evidence?purchaseReference(decode(job.evidence)?.purchaseReference):null);
     db.transaction(()=>{
       const updated=db.run(`UPDATE upstream_purchase_jobs SET state='succeeded',completed_at=?,error_code=NULL,response_json=?,resolution=?
-        WHERE order_id=? AND state=? AND NOT EXISTS (SELECT 1 FROM order_refunds WHERE order_id=upstream_purchase_jobs.order_id)`,
+        WHERE order_id=? AND state=? AND NOT EXISTS (SELECT 1 FROM order_refunds WHERE order_id=upstream_purchase_jobs.order_id)
+        AND NOT EXISTS (SELECT 1 FROM pickup_revocations WHERE order_id=upstream_purchase_jobs.order_id)`,
         now(),encode(result),resolution,job.order_id,resolution==='manual'?'review':'processing');
       requireThat(updated.changes===1,409,'此任务状态已变更，请刷新后重试。','upstream_state_changed');
       const conflict=claimDelivery(db,job.order_id,result,reference,receipt.prepared.legacy);
@@ -336,6 +344,8 @@ function upstreamFulfillment(db,catalog,{
 
   function resolveReview(actor,orderNumber,input) {
     const number=rules.text(orderNumber,'订单号',120);
+    requireThat(!db.get('SELECT 1 FROM pickup_revocations WHERE order_id=?',number),409,
+      '提货码已作废，订单已结束。','pickup_revoked');
     requireThat(input.confirmedPurchase===true,400,'请确认已在上游核实采购成功。');
     requireThat(rules.isObject(input.result),400,'请填写上游返回的 JSON 对象。');
     const raw=encode(input.result);
@@ -471,7 +481,8 @@ function managedUpstream(db,catalog,settings,options={}) {
     const configuration=settings.current();
     if (configuration!==loaded) {
       service=upstreamFulfillment(db,catalog,{...options,purchaseMode:configuration.mode,
-        apiKey:configuration.apiKey,retrySafe:configuration.retrySafe,idempotencyPrefix:configuration.idempotencyPrefix});
+        apiKey:configuration.apiKey,retrySafe:configuration.retrySafe,idempotencyPrefix:configuration.idempotencyPrefix,
+        reserveIdempotencyKey:settings.reserveIdempotencyKey});
       loaded=configuration;
     }
     return service;

@@ -120,13 +120,17 @@ window.FoldDeliveryView = (() => {
       root.replaceChildren(page);
       return;
     }
-    if (order.pickupRevokedAt!=null && order.fulfillment?.status!=="delivered") {
+    if (order.fulfillment?.status==="revoked") {
       page.dataset.status="pickup-revoked";
       const card=el("article","delivery-card");
       const head=el("header","delivery-head");
-      head.append(el("span","delivery-state","待商家核对"),el("h1","","提货码已作废"),
+      head.append(el("span","delivery-state","订单已结束"),el("h1","","提货码已作废"),
         el("p","delivery-muted",order.title+" · "+order.variantName+" · "+order.quantity+" 份"));
-      card.append(head,el("p","pickup-code-instruction","订单已付款，商家正在核对提货结果。如需帮助，请向客服提供订单号。"),
+      if (order.pickupRevokedAt!=null) {
+        const ended=new Date(order.pickupRevokedAt).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false});
+        head.append(el("p","delivery-muted","结束时间 "+ended));
+      }
+      card.append(head,el("p","pickup-code-instruction",order.closureNote || "商家已作废提货码，订单已结束。"),
         el("p","delivery-ref",order.number),metadata(order));
       page.append(card);
       root.replaceChildren(page);

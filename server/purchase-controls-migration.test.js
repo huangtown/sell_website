@@ -40,7 +40,7 @@ function legacy(t) {
     if (state) run(`INSERT INTO upstream_purchase_jobs(order_id,state,attempts,run_after,evidence)
       VALUES(?,?,1,2,'{"purchaseReference":"demo"}')`,number,state);
   }
-  const migrate=(beforeOrderCodes=()=>{})=>transaction(()=>{
+  const migrate=(beforeOrderCodes=()=>{},beforeRevocationClosure=()=>{})=>transaction(()=>{
     load('016-purchase-account-stock-pause.sql');
     load('017-supplier-stock.sql');
     beforeOrderCodes();
@@ -48,9 +48,36 @@ function legacy(t) {
     indexOrderCodes(adapter);
     load('019-purchase-notice.sql');
     load('020-pickup-revocations.sql');
+    beforeRevocationClosure();
+    load('021-close-revoked-orders.sql');
   });
   return {adapter,order,migrate};
 }
+
+test('version 21 closes outstanding revoked orders without changing past deliveries or publishing internal notes',t=>{
+  const {adapter:db,order,migrate}=legacy(t);
+  order('REVOKED','X','review');
+  order('DELIVERED','X','succeeded');
+  order('PENDING','X','review');
+  migrate(undefined,()=>{
+    for (const number of ['REVOKED','DELIVERED']) {
+      db.run("INSERT INTO pickup_revocations(order_id,actor_id,reason,created_at) VALUES(?,'U','internal note',100)",number);
+    }
+    db.run("INSERT INTO checkout_attempts(id,user_id,product_id,created_at) VALUES('REVOKED','U','P',1)");
+  });
+  const service=upstreamFulfillment(db,catalog(db),{purchaseMode:'off',pickupSecrets:{}});
+  const closed=service.jobs('REVOKED')[0];
+  assert.equal(closed.state,'revoked');
+  assert.equal(closed.completedAt,100);
+  assert.equal(closed.closureNote,'提货码已作废，订单已结束。');
+  assert.equal(db.get("SELECT seen_at FROM checkout_attempts WHERE id='REVOKED'").seen_at,100);
+  assert.equal(db.get("SELECT state FROM delivery_jobs WHERE order_id='REVOKED'").state,'failed');
+  assert.equal(db.get("SELECT reason FROM pickup_revocations WHERE order_id='REVOKED'").reason,'internal note');
+  assert.equal(service.jobs('DELIVERED')[0].state,'succeeded');
+  assert.equal(service.jobs('PENDING')[0].state,'review');
+  assert.equal(service.health.report().review,1);
+  assert.equal(db.get('PRAGMA foreign_key_check'),undefined);
+});
 
 test('upgrading version 17 makes previous nested order codes searchable without rewriting receipts',t=>{
   const {adapter:db,order,migrate}=legacy(t);

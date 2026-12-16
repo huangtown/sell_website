@@ -7,6 +7,7 @@ function upstreamStock(db,catalog,inventory) {
     LEFT JOIN upstream_purchase_jobs j ON j.order_id=c.order_id
     LEFT JOIN order_refunds r ON r.order_id=c.order_id
     WHERE c.upstream_product_id=v.upstream_product_id AND r.order_id IS NULL
+      AND NOT EXISTS (SELECT 1 FROM pickup_revocations WHERE order_id=c.order_id)
       AND (j.state IS NULL OR j.state<>'succeeded')`;
   function stock(onlyId) {
     return db.all(`SELECT v.upstream_product_id AS upstreamProductId,s.available,s.paused,s.follow_supplier AS automatic,

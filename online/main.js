@@ -555,13 +555,12 @@
     }
     function display(order) {
       const fulfillment=order.fulfillment?.status;
-      const revoked=order.pickupRevokedAt!=null && !['delivered','refunded'].includes(fulfillment);
       const pickupState=order.pickup?.state;
-      canRefreshPickup=revoked || Boolean(order.pickup && pickupState!=='succeeded');
-      const waitingForReview=revoked || (order.fulfillment?.provider==='upstream' &&
-        ['queued','processing','review','failed'].includes(pickupState));
+      canRefreshPickup=Boolean(order.pickup && pickupState!=='succeeded');
+      const waitingForReview=order.fulfillment?.provider==='upstream' &&
+        ['queued','processing','review','failed'].includes(pickupState);
       pollDelay=waitingForReview?5000:!order.pickup && fulfillment==='processing'?800:0;
-      const status=order.pickup?'pickup-code:'+pickupState:revoked?'pickup-revoked':fulfillment;
+      const status=order.pickup?'pickup-code:'+pickupState:fulfillment;
       if (status===previous) return;
       const failed=status==='failed';
       FoldDeliveryView.render(root,{order:failed?{...order,fulfillment:{status:'processing'}}:order,metadata,

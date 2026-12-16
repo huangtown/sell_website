@@ -88,5 +88,5 @@ test('a missing key prevents new sales of linked items, without disabling local 
   assert.equal(v.stockStatus,'missing_key');
   assert.equal(v.available,0);
   assert.equal(shop.upstream.stock()[0].supplierAvailable,null);
-  assert.equal(shop.db.get('PRAGMA user_version').user_version,20);
+  assert.equal(shop.db.get('PRAGMA user_version').user_version,21);
 });

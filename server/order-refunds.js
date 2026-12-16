@@ -6,18 +6,22 @@ const {returnUpstreamStock}=require('./upstream-stock');
 // Re-read the same conditions used by the merchant view under BEGIN IMMEDIATE.
 // A retry waiting in the queue may already have charged the upstream account.
 function refundCandidate(db,number) {
-  return db.get(`SELECT o.user_id,o.request_id,o.amount_cents,COALESCE(p.state,'issued') AS stage
+  const order=db.get(`SELECT o.user_id,o.request_id,o.amount_cents,
+      CASE WHEN v.order_id IS NOT NULL THEN 'revoked' ELSE COALESCE(p.state,'issued') END AS stage
     FROM orders o JOIN wallet_entries w ON w.ref=o.id AND w.kind='purchase'
       AND w.user_id=o.user_id AND w.amount_cents=o.amount_cents
     JOIN delivery_jobs j ON j.order_id=o.id
     JOIN pickup_codes c ON c.order_id=o.id
     LEFT JOIN upstream_purchase_jobs p ON p.order_id=o.id
+    LEFT JOIN pickup_revocations v ON v.order_id=o.id
     WHERE o.id=? AND j.state<>'delivered' AND j.result IS NULL
       AND json_extract(j.reserved,'$.provider')='upstream'
       AND NOT EXISTS (SELECT 1 FROM order_refunds r WHERE r.order_id=o.id)
       AND ((c.redeemed_at IS NULL AND p.order_id IS NULL)
         OR (c.redeemed_at IS NOT NULL AND p.state='queued' AND p.attempts=0 AND p.started_at IS NULL)
-        OR (c.redeemed_at IS NOT NULL AND p.state='review'))`,number);
+        OR (c.redeemed_at IS NOT NULL AND (p.state='review' OR (p.state='failed' AND v.order_id IS NOT NULL))))`,number);
+  if (order) order.requiresConfirmation=['review','revoked'].includes(order.stage);
+  return order;
 }
 
 function orderRefunds(db,catalog) {
@@ -33,8 +37,8 @@ function orderRefunds(db,catalog) {
       if (prior) return {number,state:'refunded',...prior,replayed:true};
 
       const order=refundCandidate(db,number);
-      requireThat(order,409,'仅支持尚未发起采购，或待核对且已确认未成交的上游订单。请刷新订单详情。','order_not_refundable');
-      const requiresConfirmation=order.stage==='review';
+      requireThat(order,409,'该订单当前无法退额，请刷新订单详情。','order_not_refundable');
+      const {requiresConfirmation}=order;
       requireThat(!requiresConfirmation || input.confirmedNotPurchased===true,409,
         '请先在上游核实本单未成交，并记录核对依据。','refund_confirmation_required');
       const amountCents=order.amount_cents;

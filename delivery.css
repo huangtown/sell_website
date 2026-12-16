@@ -29,6 +29,7 @@
 .delivery-state { color:var(--s-coding); display:inline-flex; align-items:center; gap:7px; font-size:13px; font-weight:600; }
 .delivery-state::before { content:""; width:8px; height:8px; border-radius:50%; background:currentColor; }
 .delivery-page[data-status="pickup-revoked"] .delivery-state { color:var(--s-media); }
+.delivery-page[data-status="pickup-revoked"] .pickup-code-instruction { white-space:pre-wrap; overflow-wrap:anywhere; }
 .goods-note { color:var(--ink-2); font-size:15px; line-height:1.65; overflow-wrap:anywhere; }
 .goods-note p,.goods-note ul { margin:.4em 0; }
 .goods-note ul { padding-inline-start:20px; }

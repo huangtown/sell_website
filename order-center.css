@@ -45,6 +45,7 @@ html[data-layout="merchant-orders"] .shop-head :is(.view-nav,#account-button,#or
 #shop-dialog .om-detail .om-data { grid-template-columns:minmax(80px,22%) minmax(0,1fr); }
 .om-detail-section { border-top:1px solid var(--hair); margin-top:16px; padding:15px 0; }
 .om-detail-section h3 { font-size:16px; margin:0 0 9px; }
+.om-detail-section .om-muted { white-space:pre-wrap; overflow-wrap:anywhere; }
 .om-detail-section img { max-width:100%; max-height:220px; object-fit:contain; }
 .om-detail .goods-note { margin-bottom:12px; }
 .om-refund { padding:14px 16px; border:1px solid var(--hair); border-radius:14px; margin:8px 0 16px; }

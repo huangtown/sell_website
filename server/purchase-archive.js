@@ -129,10 +129,12 @@ const fields=`a.id,a.order_id AS number,a.resolved_reference AS purchaseReferenc
   c.upstream_product_id AS upstreamProductId,c.quantity,u.username AS buyer,
   json_extract(o.snapshot,'$.title') AS title,json_extract(o.snapshot,'$.variantName') AS variant,
   a.recorded_at AS date,a.attempt,a.source,a.state,a.http_status AS httpStatus,a.error_code AS errorCode,
-  a.response_json IS NOT NULL AS hasJson,CASE WHEN r.order_id IS NOT NULL THEN 'refunded' ELSE j.state END AS orderState`;
+  a.response_json IS NOT NULL AS hasJson,CASE WHEN r.order_id IS NOT NULL THEN 'refunded'
+    WHEN v.order_id IS NOT NULL AND j.state<>'succeeded' THEN 'revoked' ELSE j.state END AS orderState`;
 const relations=` FROM upstream_archive_lookup a
   JOIN orders o ON o.id=a.order_id JOIN users u ON u.id=o.user_id
   JOIN pickup_codes c ON c.order_id=a.order_id JOIN upstream_purchase_jobs j ON j.order_id=a.order_id
+  LEFT JOIN pickup_revocations v ON v.order_id=a.order_id
   LEFT JOIN order_refunds r ON r.order_id=a.order_id`;
 
 function purchaseArchive(db,catalog) {

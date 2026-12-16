@@ -58,6 +58,7 @@ function supplierInventory(db,{enabled=false,apiKey,settings,fetchImpl,clock=Dat
       FROM pickup_codes c LEFT JOIN upstream_purchase_jobs j ON c.order_id=j.order_id
       LEFT JOIN order_refunds r ON c.order_id=r.order_id
       WHERE c.upstream_product_id=? AND r.order_id IS NULL AND
+        NOT EXISTS (SELECT 1 FROM pickup_revocations WHERE order_id=c.order_id) AND
         (j.state IS NULL OR j.state<>'succeeded' OR EXISTS(
           SELECT 1 FROM upstream_purchase_archive a WHERE a.order_id=c.order_id
             AND a.id>? AND a.state='succeeded'))`,id,snapshot?.sequence ?? 0);

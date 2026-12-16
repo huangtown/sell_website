@@ -9,17 +9,19 @@ const fulfilled=(detail=false)=>`SELECT o.id,u.id AS owner,u.username AS buyer,o
  json_extract(o.snapshot,'$.title') AS title,json_extract(o.snapshot,'$.variantName') AS variant,
  json_extract(o.snapshot,'$.quantity') AS quantity,'账户余额' AS method,
  CASE WHEN f.order_id IS NOT NULL THEN 'refunded'
+      WHEN v.order_id IS NOT NULL AND j.state<>'delivered' THEN 'revoked'
       WHEN p.state IN ('review','failed') THEN p.state
       WHEN p.state IN ('queued','processing') THEN 'processing'
       WHEN j.state='queued' THEN 'processing' ELSE j.state END AS status
  ${detail?`,o.snapshot,j.completed_at,j.result,j.last_error,f.created_at AS refunded_at,
  f.adjustment_id,f.reason AS refund_reason,f.confirmed_not_purchased,
- (SELECT created_at FROM pickup_revocations WHERE order_id=o.id) AS pickup_revoked_at,
+ v.created_at AS pickup_revoked_at,v.closure_note,v.reason AS revocation_reason,
  (SELECT username FROM users WHERE id=f.actor_id) AS refunded_by,
  CASE WHEN EXISTS (SELECT 1 FROM pickup_codes c WHERE c.order_id=o.id) THEN 'upstream'
       ELSE COALESCE(json_extract(j.reserved,'$.provider'),'local') END AS provider`:''}
  FROM orders o JOIN users u ON u.id=o.user_id JOIN delivery_jobs j ON j.order_id=o.id
  LEFT JOIN upstream_purchase_jobs p ON p.order_id=o.id
+ LEFT JOIN pickup_revocations v ON v.order_id=o.id
  LEFT JOIN order_refunds f ON f.order_id=o.id`;
 const recharging=`SELECT r.id,u.id AS owner,u.username AS buyer,r.amount_cents,r.created_at,'账户充值' AS title,
  '' AS variant,1 AS quantity,CASE r.channel WHEN 'wechat' THEN '微信支付' ELSE '支付宝' END AS method,
@@ -40,7 +42,7 @@ function orderReads(db,catalog,upstream) {
       variables.push(word);
     }
     const filtered=' FROM ('+(topup?recharging:fulfilled())+') '+(filters.length?'WHERE '+filters.join(' AND '):'');
-    // Reviews remain paid until a matching order refund has been committed.
+    // Closing fulfillment does not reverse a wallet payment.
     const paid=topup?"CASE WHEN status='credited' THEN amount_cents ELSE 0 END":
       "CASE WHEN status='refunded' THEN 0 ELSE amount_cents END";
     const count=db.get(`SELECT count(*) AS count, COALESCE(sum(${paid}),0) AS totalCents`+filtered,...variables);
@@ -68,7 +70,11 @@ function orderReads(db,catalog,upstream) {
       snapshot={paidAt:row.paid_at,providerRef:row.provider_ref};
     } else {
       snapshot=decode(row.snapshot);
-      if (row.pickup_revoked_at!=null) snapshot.pickupRevokedAt=row.pickup_revoked_at;
+      if (row.pickup_revoked_at!=null) {
+        snapshot.pickupRevokedAt=row.pickup_revoked_at;
+        if (row.status!=='delivered') snapshot.closureNote=row.closure_note;
+        if (merchant && ['owner','operations'].includes(actor.role)) snapshot.pickupRevocationReason=row.revocation_reason;
+      }
       if (!merchant && row.status!=='refunded' && row.pickup_revoked_at==null) {
         const pickup=upstream?.pickupForOrder(number);
         if (pickup) snapshot.pickup=pickup;
@@ -86,13 +92,13 @@ function orderReads(db,catalog,upstream) {
           const payload=decode(row.result);
           Object.assign(snapshot.fulfillment,provider==='upstream'?customerDelivery(payload):payload);
         }
-      } else snapshot.fulfillment.error=status==='review'?'上游结果待核对。':row.last_error;
+      } else if (status!=='revoked') snapshot.fulfillment.error=status==='review'?'上游结果待核对。':row.last_error;
     }
     if (merchant && !topup && allowDetails) catalog.audit(actor,'orders.read',number,{kind,number,amount:presented.amount,
       status:presented.status});
     const sandboxProvider=topup && Boolean(row.sandbox_provider);
     return {summary:presented,snapshot,allowDetails,sandboxProvider,demo:topup ? !sandboxProvider : undefined,
-      ...(manageRefund?{canRefund:!!candidate,requiresRefundConfirmation:candidate?.stage==='review'}:{})};
+      ...(manageRefund?{canRefund:!!candidate,requiresRefundConfirmation:candidate?.requiresConfirmation===true}:{})};
   }
   function attachment(actor,file) {
     const buyer=actor.role==='buyer';
