@@ -27,14 +27,16 @@ const shared=['store.css','ledger.css','gallery.css','studio.css','order-card.cs
   'cashier.css','delivery.css','order-center.css','field-editor.css','ledger.js','gallery.js','studio.js','account-ui.js',
   'buyer-fields.js','cashier.js','delivery.js','delivery-format.js','order-center.js','field-editor.js','delivery-editor.js',
   'catalog-filters.js','pickup.css','pickup.js'];
-const online=['main.js','merchant.js','account.js','team.js','contact.js','online.css','pickup.html','purchases.js','purchases.css'];
+const online=['main.js','merchant.js','account.js','team.js','contact.js','online.css','pickup.html','purchases.js','purchases.css',
+  'notice-markdown.js','vendor/markdown-it.min.js','vendor/THIRD-PARTY-NOTICES.txt'];
 const staticFiles=new Map([['/',path.join(assetRoot,'online','index.html')],['/index.html',path.join(assetRoot,'online','index.html')],
   ['/pickup',path.join(assetRoot,'online','pickup.html')],
   ['/pickup/',path.join(assetRoot,'online','pickup.html')],
   ['/store.css',path.join(assetRoot,'store.css')],['/delivery.css',path.join(assetRoot,'delivery.css')],
   ['/pickup.css',path.join(assetRoot,'pickup.css')],['/pickup.js',path.join(assetRoot,'pickup.js')],
   ...shared.map(f=>['/assets/'+f,path.join(assetRoot,f)]),...online.map(f=>['/online/'+f,path.join(assetRoot,'online',f)])]);
-const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8'};
+const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8',
+  '.txt':'text/plain; charset=utf-8'};
 const cookieName='fold_session';
 const operators=['owner','operations'];
 const finance=['owner','finance'];

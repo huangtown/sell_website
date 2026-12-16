@@ -7,6 +7,10 @@ online/**
 !online/*.css
 !online/*.html
 !online/*.js
+!online/vendor/
+online/vendor/**
+!online/vendor/markdown-it.min.js
+!online/vendor/THIRD-PARTY-NOTICES.txt
 !server/
 server/**
 !server/*.js

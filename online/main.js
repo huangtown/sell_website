@@ -182,7 +182,7 @@
     if (!text) return '';
     return `<section class="purchase-notice" aria-label="购买须知">
       <h3>购买须知</h3>
-      <div class="purchase-notice-copy">${escape(text)}</div>
+      <div class="purchase-notice-copy">${FoldNoticeMarkdown(text)}</div>
     </section>`;
   }
   function renderMerchantCard(product,includeNotice=true) {
@@ -227,7 +227,7 @@
             <h2 id="purchase-notice-heading" tabindex="-1">购买须知</h2>
             <p class="purchase-notice-product">${escape(product.name || product.title)}</p>
           </header>
-          <div class="purchase-notice-copy" tabindex="0">${escape(product.purchaseNotice)}</div>
+          <div class="purchase-notice-copy" tabindex="0">${FoldNoticeMarkdown(product.purchaseNotice)}</div>
           <footer>
             <p id="purchase-notice-status" role="status"></p>
             <div class="purchase-notice-actions">
