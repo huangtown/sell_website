@@ -5,7 +5,7 @@ window.FoldDeliveryEditor = (() => {
     let tables = {};
     show(`<section class="goods-editor"><h2 id="dialog-title">出货内容</h2>
       <div class="ge-selects"><label>商品<select data-ge="product"></select></label>
-        <label>授权规格<select data-ge="variant"></select></label></div>
+        <label>商品规格<select data-ge="variant"></select></label></div>
       <form class="ge-form"><div class="ge-body">
         <div class="ge-inputs">
           <label>交付标题<input name="title" required></label>
@@ -62,7 +62,7 @@ window.FoldDeliveryEditor = (() => {
       try {
         const spec = values();
         const rows = spec.rows.slice(0,2);
-        if (spec.mode === "shared" && rows.length) rows[0] = rows[0].map(value=>value.replaceAll("{{授权码}}","FOLD-DEMO").replaceAll("{{序号}}","1"));
+        if (spec.mode === "shared" && rows.length) rows[0] = rows[0].map(value=>value.replaceAll("{{授权码}}","示例授权码").replaceAll("{{序号}}","1"));
         message.textContent = mode === "shared" ? "单份交付示例" : "待发 "+spec.rows.length+" 份"+(spec.rows.length>2?"，预览前 2 份":"");
         target.append(message,FoldDeliveryView.goodsTable(spec.columns,rows));
       } catch (error) {

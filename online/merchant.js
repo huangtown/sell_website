@@ -87,7 +87,7 @@ window.FoldOnlineMerchant = (() => {
         ${field('英文名称','en')}${field('交付格式','format')}${field('商品摘要','subtitle')}${field('订购卡标题','title')}
         ${area('商品说明（每行一段）','content',product.content.join('\n'))}
         ${area('商品标签（每行一个）','tags',product.tags.join('\n'))}</div>
-        <h3>授权规格</h3><p class="om-muted">停售规格仍可在「出货库存」中管理。</p>
+        <h3>商品规格</h3><p class="om-muted">停售规格仍可在「出货库存」中管理。</p>
         <div id="edit-variants"></div><button type="button" class="delivery-link" id="add-variant">＋ 添加规格</button>
         <h3>按单费用</h3><div id="edit-fees"></div><button type="button" class="delivery-link" id="add-fee">＋ 添加费用</button>
         <label class="on-field on-check"><input name="listed" type="checkbox" ${product.listed?'checked':''}> 商品上架（须有在售规格）</label>

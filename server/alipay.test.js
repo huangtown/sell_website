@@ -57,7 +57,7 @@ async function setUp(t,remote,{checkoutEnabled=true}={}) {
     return guest('/api/payments/alipay/notify','POST',body,{'content-type':'application/x-www-form-urlencoded'});
   };
   const note=(number,extra={})=>({app_id:appId,seller_id:sellerId,out_trade_no:number,trade_status:'TRADE_SUCCESS',
-    trade_no:'2026120800099900001',total_amount:'5.00',gmt_payment:chinaTime(Date.now()),subject:'折页 + 账户充值 / A&B',...extra});
+    trade_no:'2026120800099900001',total_amount:'5.00',gmt_payment:chinaTime(Date.now()),subject:'CodingGreat + 账户充值 / A&B',...extra});
   return {shop,buyer,other,guest,create,start,read,check,notify,note};
 }
 
@@ -87,7 +87,7 @@ test('official-sandbox checkout signs server order fields, and verified callback
   assert.equal(params.method,'alipay.trade.page.pay');
   assert.equal(params.notify_url,'https://shop.example.com/api/payments/alipay/notify');
   assert.equal(params.return_url,'https://shop.example.com/payments/alipay/return');
-  assert.deepEqual(JSON.parse(params.biz_content),{out_trade_no:number,total_amount:'5.00',subject:'折页账户充值',
+  assert.deepEqual(JSON.parse(params.biz_content),{out_trade_no:number,total_amount:'5.00',subject:'CodingGreat 账户充值',
     product_code:'FAST_INSTANT_TRADE_PAY',time_expire:chinaTime(first.data.expiresAt)});
   const returning=await guest('/payments/alipay/return?out_trade_no='+number+'&trade_status=TRADE_SUCCESS&total_amount=900');
   assert.equal(returning.status,303);

@@ -77,8 +77,8 @@
 
   function defaults(product, variant) {
     return {
-      title:product.name+"交付清单", note:"请保存以下**授权资料**。可从「我的订单」重新查看。",
-      mode:"shared", columns:["素材名称","授权规格","文件格式","授权码"],
+      title:product.name+"交付清单", note:"请保存以下交付信息。可从「我的订单」重新查看。",
+      mode:"shared", columns:["商品名称","商品规格","交付格式","授权码"],
       rows:[[product.name,product.variants[variant].name,product.format,"{{授权码}}"]]
     };
   }

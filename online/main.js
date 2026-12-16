@@ -179,7 +179,7 @@
         <div class="merchant-tags">${product.tags.map(v=>'<span>'+escape(v)+'</span>').join('')}</div>
       </section>
       <form id="payment-form"><section class="checkout-fields">
-        <label class="shop-field order-license">授权规格<select name="license">${product.variants.map((v,i)=>`<option value="${i}" ${variant===i?'selected':''}>${escape(v.name)} · ${money(v.priceCents)}</option>`).join('')}</select></label>
+        <label class="shop-field order-license">商品规格<select name="license">${product.variants.map((v,i)=>`<option value="${i}" ${variant===i?'selected':''}>${escape(v.name)} · ${money(v.priceCents)}</option>`).join('')}</select></label>
         <div class="order-availability">
           <span id="order-stock" role="status" aria-live="polite"></span>
           <button type="button" id="refresh-stock" class="delivery-link">刷新库存</button>
@@ -491,7 +491,8 @@
     const mark=++sequence;
     dispose?.();dispose=null;
     if (dialog.open) dialog.close();
-    const route=location.hash.slice(1) || 'ledger';
+    const fragment=location.hash.slice(1);
+    const route=!fragment || fragment==='gallery' || fragment==='studio' ? 'ledger' : fragment;
     const payment=route.startsWith('recharge/'),shipping=route.startsWith('delivery/');
     document.documentElement.dataset.layout=payment?'cashier':shipping?'delivery':route;
     document.querySelectorAll('[data-view]').forEach(a=>{
@@ -524,7 +525,7 @@
       const categories=new Set(products.map(p=>p.category));
       if (!categories.has(filterState.category)) filterState.category=null;
       const selectOffer=(id,index)=>buy(id,products.find(p=>p.id===id)?.variants[index]?.id);
-      window.views[catalogView](root,{products,buy:selectOffer,mountFilters:FoldCatalogFilters(products,filterState)});
+      window.views[catalogView](root,{products,buy:selectOffer,online:true,mountFilters:FoldCatalogFilters(products,filterState)});
       if (restoreOnCatalog) {restoreOnCatalog=false;returnToCheckout();}
     } catch(error) {if (mark===sequence) onError('页面暂未加载',error);}
   }

@@ -11,34 +11,50 @@
       ${large ? `<span class="ld-cover-id">${escape(product.code)}</span><span class="ld-cover-name">${escape(product.en)}</span>` : ''}
     </div>`;
   const arrow = '<span aria-hidden="true">→</span>';
+  const productIcon = '<span class="cg-product-icon" aria-hidden="true"><i></i></span>';
+  const onlineHero = `
+    <section class="cg-hero" aria-labelledby="ld-heading">
+      <div class="cg-hero-copy">
+        <h1 id="ld-heading">数字商品商城</h1>
+        <p>联系管理员预付后，可用账户余额下单。购买记录和交付进度都可在「我的订单」查看。</p>
+      </div>
+      <div class="cg-pickup-card">
+        <div class="cg-pickup-icon" aria-hidden="true"><i></i></div>
+        <h2>已有提货码？</h2>
+        <p>验证专属提货码，查看订单交付结果。</p>
+        <a href="/pickup">前往提货 ${arrow}</a>
+      </div>
+    </section>`;
 
   window.views = window.views || {};
   window.views.ledger = function (root, api) {
-    const products = api.products;
+    const {products, online} = api;
     const stock = window.FoldCatalogStock;
+    const empty = online && products.length === 0;
     let selected = -1;
     let variant = 0;
     root.innerHTML = `
-      <div class="ledger">
-        <section class="ld-hero" aria-labelledby="ld-heading">
+      <div class="ledger${online ? ' cg-catalog' : ''}">
+        ${online ? onlineHero : `<section class="ld-hero" aria-labelledby="ld-heading">
           <div class="ld-specimen" aria-hidden="true"><i></i><i></i><i></i></div>
           <h1 id="ld-heading">创意素材<span>价目表</span></h1>
           <p>按格式与价格浏览素材，可选个人或商业使用授权。</p>
-        </section>
+        </section>`}
         <section aria-labelledby="ld-items-heading">
           <h2 id="ld-items-heading" class="ld-list-title">商品目录</h2>
-          <div class="ld-find"></div>
+          ${empty ? '<p class="cg-empty">暂无在售商品，请稍后再来查看。</p>' : `<div class="ld-find"></div>
           <div class="ld-shop">
             <div class="ld-items">
               <div class="ld-colheads" aria-hidden="true">
-                <span>商品名称</span><span>文件格式</span><span>起售价</span><span></span>
+                <span>商品名称</span><span>${online ? '分类' : '文件格式'}</span><span>起售价</span><span></span>
               </div>
               <div class="ld-rows"></div>
             </div>
             <aside class="ld-detail" aria-label="所选商品" tabindex="-1"></aside>
-          </div>
+          </div>`}
         </section>
       </div>`;
+    if (empty) return;
     const wrap = root.querySelector('.ledger');
     const rows = wrap.querySelector('.ld-rows');
     const detail = wrap.querySelector('.ld-detail');
@@ -47,13 +63,14 @@
     function renderRow(index) {
       const product = products[index];
       const inventory = stock.list(product.variants, escape);
+      const classification = escape(online ? product.category : product.format);
       return `
-        <button type="button" class="ld-row" data-item="${index}" data-kind="${escape(product.category)}" aria-pressed="${index === selected}" aria-haspopup="dialog" aria-label="选购${escape(product.name)}，${money(product.price)} 元起，${escape(product.format)}${inventory.description}">
-          <span class="ld-row-item">${artwork(product, index, false)}<span class="ld-row-titles">
-            <strong>${escape(product.name)}</strong><small>${escape(product.en)}</small>
+        <button type="button" class="ld-row" data-item="${index}" data-kind="${escape(product.category)}" aria-pressed="${index === selected}" aria-haspopup="dialog" aria-label="选购${escape(product.name)}，${money(product.price)} 元起，${classification}${inventory.description}">
+          <span class="ld-row-item">${online ? productIcon : artwork(product, index, false)}<span class="ld-row-titles">
+            <strong>${escape(product.name)}</strong>${online ? '' : `<small>${escape(product.en)}</small>`}
             ${inventory.html}
           </span></span>
-          <span class="ld-row-format">${escape(product.format)}</span>
+          <span class="ld-row-format">${classification}</span>
           <span class="ld-price"><small>¥</small>${money(product.price)}</span>
           <span class="ld-row-arrow" aria-hidden="true">›</span>
         </button>`;
@@ -66,13 +83,13 @@
       detail.dataset.kind = product.category;
       detail.innerHTML = `
         <div class="ld-detail-cap"><span>当前选购</span><small><i aria-hidden="true"></i>${escape(product.category)}</small></div>
-        ${artwork(product, selected, true)}
+        ${online ? '' : artwork(product, selected, true)}
         <h2>${escape(product.name)}</h2>
-        <p class="ld-subtitle">${escape(product.subtitle)}</p>
+        <p class="ld-subtitle" dir="auto">${escape(product.subtitle)}</p>
         <fieldset class="ld-options"><legend>选择规格</legend>
           ${options.map((option, index) => `<button type="button" data-option="${index}" aria-pressed="${index === variant}">${escape(option.name)}${stock.badge(option)}</button>`).join('')}
         </fieldset>
-        <div class="ld-total"><span>授权单价</span><strong><small>¥</small>${money(price)}</strong></div>
+        <div class="ld-total"><span>${online ? '商品单价' : '授权单价'}</span><strong><small>¥</small>${money(price)}</strong></div>
         <button class="ld-buy" type="button" ${unavailable?'disabled':''}><span>${unavailable?stock.label(options[variant]):'立即购买'}</span>${unavailable?'':arrow}</button>`;
     }
     rows.addEventListener('click', event => {

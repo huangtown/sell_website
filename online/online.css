@@ -1,4 +1,63 @@
-.shop-brand { text-decoration:none; color:var(--ink); }
+:root { --nav-h:62px; --cg-navy:#101b31; --cg-lime:#d6fa94; }
+:root[data-theme="light"] {
+  --bg:#f5f7fb; --bg-elev:#fff; --tile:#edf1f8; --tile-hi:#e2eaf6; --tile-3:#dce5f2;
+  --ink:#101b31; --ink-2:#394963; --ink-3:#55637a; --ink-4:#687790;
+  --hair:#172f541e; --hair-2:#172f5433; --nav:#f8fafff2;
+  --blue:#2053ca; --blue-bg:#245adb; --blue-soft:#2763e818;
+}
+:root[data-theme="dark"] {
+  --bg:#0b1323; --bg-elev:#121e32; --tile:#1a2942; --tile-hi:#223450; --tile-3:#2c4161;
+  --ink:#eef4ff; --ink-2:#c0cce0; --ink-3:#a2b1c9; --ink-4:#8a9ab4;
+  --hair:#c2d6ff26; --hair-2:#c2d6ff42; --nav:#0b1323f2;
+  --blue:#9cbcff; --blue-bg:#265ddb; --blue-soft:#6c9cff26;
+}
+.shop-brand { gap:9px; text-decoration:none; color:var(--ink); }
+.shop-brand strong { font-size:18px; font-weight:740; letter-spacing:-.035em; }
+.shop-head-inner { gap:10px; }
+.view-nav { margin-inline-start:18px; }
+.cg-mark {
+  display:grid;
+  place-items:center;
+  flex:none;
+  width:32px;
+  height:32px;
+  border:1px solid #96b4e94d;
+  border-radius:9px;
+  background:var(--cg-navy);
+  color:var(--cg-lime);
+  font:750 12px/1 var(--mono);
+}
+.dialog-top > span { gap:8px; }
+.dialog-top .cg-mark { width:25px; height:25px; border-radius:7px; font-size:10px; }
+.shop-tools .orders-button,.shop-head .theme-button { height:34px; }
+.shop-head .theme-button { width:34px; flex:none; }
+.shop-tools #account-button { background:var(--blue-soft); color:var(--blue); }
+.shop-tools #account-button:hover { background:color-mix(in srgb,var(--blue) 17%,var(--bg-elev)); }
+@media(max-width:920px) {
+  .view-nav { margin-inline-start:0; }
+  .shop-tools { gap:6px; }
+  .shop-tools .orders-button { padding-inline:10px; }
+}
+@media(max-width:760px) {
+  .shop-head-inner { min-height:0; height:auto; padding:10px 18px; display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:8px; }
+  .view-nav { grid-column:2; grid-row:1; justify-self:end; }
+  .view-nav a { padding-inline:7px; }
+  .shop-head .theme-button { grid-column:3; grid-row:1; }
+  .shop-tools { grid-column:1/-1; grid-row:2; flex-wrap:wrap; margin-left:0; }
+  .shop-tools .orders-button { padding-inline:8px; font-size:12px; }
+  .shop-tools .receipt-symbol { display:none; }
+}
+@media(max-width:380px) {
+  .shop-head-inner { padding-inline:12px; }
+  .shop-brand { gap:5px; }
+  .shop-brand strong { font-size:16px; }
+  .shop-brand .cg-mark { width:27px; height:27px; font-size:10px; }
+}
+@media(max-width:360px) {
+  .view-nav [data-view="ledger"] { display:none; }
+  .shop-tools { gap:4px; }
+  .shop-tools .orders-button { padding-inline:6px; }
+}
 html[data-sandbox="true"] .shop-brand::after { content:"验收"; margin-left:4px; padding:3px 5px; border-radius:5px; color:var(--blue); background:var(--blue-soft); font-size:10px; }
 html[data-layout="merchant-orders"] #merchant-button { display:flex; }
 .on-work-body { margin-top:26px; }

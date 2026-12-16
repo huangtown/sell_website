@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="color-scheme" content="light dark">
-  <title>专属提货 · codinggreat</title>
+  <meta name="color-scheme" content="light">
+  <title>专属提货 · CodingGreat</title>
   <link rel="stylesheet" href="../store.css">
   <link rel="stylesheet" href="../delivery.css">
   <link rel="stylesheet" href="../pickup.css">
@@ -12,40 +12,39 @@
 <body>
   <div class="pickup-shell">
     <header class="pickup-header">
-      <a href="../index.html" class="pickup-brand"><i class="codinggreat-mark" aria-hidden="true">cg</i><span class="codinggreat-wordmark"><strong>codinggreat</strong><small>pickup system</small></span></a>
-      <span class="pickup-header-label"><i aria-hidden="true"></i>安全提货入口</span>
+      <a href="/" class="pickup-brand" aria-label="CodingGreat 商城首页">
+        <span class="codinggreat-mark" aria-hidden="true">CG</span>
+        <strong>CodingGreat</strong>
+      </a>
+      <a href="/" class="pickup-back">返回商城 <span aria-hidden="true">↗</span></a>
     </header>
     <main class="pickup-main">
       <section class="pickup-story" aria-labelledby="pickup-title">
-        <div class="pickup-orbit" aria-hidden="true"><i></i><i></i><i></i><b></b></div>
-        <p class="pickup-eyebrow"><i aria-hidden="true"></i>订单专属 · 自动交付</p>
-        <h1 id="pickup-title">专属提货<br><span>从这里开始。</span></h1>
-        <p class="pickup-intro">提交付款后收到的提货码，系统会按订单商品和数量完成上游采购。</p>
+        <h1 id="pickup-title">订单提货</h1>
+        <p class="pickup-intro">使用店内余额购买后，可在「我的订单」中找到提货码。交付可能需要一些时间，页面会自动更新进度。</p>
         <ol class="pickup-flow" aria-label="提货流程">
-          <li><span>01</span><div><b>提交提货码</b><small>校验对应订单</small></div></li>
-          <li><span>02</span><div><b>自动采购</b><small>按订单数量处理</small></div></li>
-          <li><span>03</span><div><b>查看结果</b><small>返回结构化数据</small></div></li>
+          <li><span aria-hidden="true">01</span><div><b>提交提货码</b><small>核对已付款订单</small></div></li>
+          <li><span aria-hidden="true">02</span><div><b>等待交付</b><small>按订单商品和数量处理</small></div></li>
+          <li><span aria-hidden="true">03</span><div><b>查看交付结果</b><small>处理完成后显示</small></div></li>
         </ol>
       </section>
-      <section class="pickup-panel" aria-label="提交提货码">
-        <div class="pickup-panel-head">
-          <span class="pickup-panel-icon" aria-hidden="true">↗</span>
-          <div><p>开始提货</p><small>请输入付款后收到的专属提货码</small></div>
-        </div>
+      <section class="pickup-panel" aria-labelledby="pickup-form-title">
+        <h2 id="pickup-form-title">验证提货码</h2>
         <form id="pickup-form">
           <label for="pickup-code">专属提货码</label>
-          <div class="pickup-input-wrap"><span aria-hidden="true">KEY</span><input id="pickup-code" name="code" placeholder="FOLD1-••••••••" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="100" required></div>
-          <button class="pickup-submit" type="submit"><span>验证并开始提货</span><b aria-hidden="true">↗</b></button>
+          <div class="pickup-input-wrap">
+            <input id="pickup-code" name="code" placeholder="粘贴订单中的提货码" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="100" required>
+          </div>
+          <button class="pickup-submit" type="submit"><span>验证并开始提货</span><b aria-hidden="true">→</b></button>
         </form>
+        <p class="pickup-private">可以用同一个提货码回来查询该订单的进度和结果。</p>
         <div id="pickup-feedback" class="pickup-feedback" hidden>
           <p id="pickup-status" role="status" aria-live="polite"></p>
           <p id="pickup-order" class="pickup-order"></p>
         </div>
-        <section id="pickup-result" class="pickup-result" aria-label="上游返回结果" hidden></section>
-        <p class="pickup-private"><i aria-hidden="true"></i>提货码只对应这笔订单，可重复打开查看处理结果。</p>
+        <section id="pickup-result" class="pickup-result" aria-label="交付结果" hidden></section>
       </section>
     </main>
-    <footer class="pickup-footer"><span class="codinggreat-footer-mark">codinggreat <i>·</i> pickup system</span><small>订单交付服务</small></footer>
   </div>
   <script src="../pickup.js"></script>
 </body>

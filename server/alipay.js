@@ -117,7 +117,7 @@ function createAlipay(config,{fetcher=fetch,clock=Date.now}={}) {
   function page(order) {
     const params=parameters('alipay.trade.page.pay',{
       out_trade_no:order.id,total_amount:(order.amount_cents/100).toFixed(2),
-      subject:'折页账户充值',product_code:'FAST_INSTANT_TRADE_PAY',time_expire:chinaTime(order.expires_at)
+      subject:'CodingGreat 账户充值',product_code:'FAST_INSTANT_TRADE_PAY',time_expire:chinaTime(order.expires_at)
     },origin?{notify_url:origin+notifyPath,return_url:origin+returnPath}:{});
     return gateway+'?'+new URLSearchParams(params);
   }

@@ -2,12 +2,11 @@
 const {id,now,hash,encode,decode,requireThat} = require('./database');
 const rules=require('./rules');
 const {FoldDeliveryFormat} = require('../delivery-format');
-const {FoldCatalog} = require('../catalog-fixtures');
-const {FoldListings} = require('../merchant');
+const {demoProducts}=require('./demo-products');
 const {unitKey,usedUnitKeys}=require('./stock-identity');
 
 function catalog(db,{sandbox=false,inventory:source}={}) {
-  const demoIds=new Set(sandbox?FoldCatalog.map(product=>product.id):[]);
+  const demoIds=new Set(sandbox?demoProducts.map(product=>product.id):[]);
   const hasFulfillmentRoutes=Boolean(db.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='product_fulfillment'"));
   function audit(actor,action,subject,details=null) {
     db.run('INSERT INTO audit_log(actor_id,action,subject,created_at,details) VALUES(?,?,?,?,?)',
@@ -154,12 +153,8 @@ function catalog(db,{sandbox=false,inventory:source}={}) {
   function seed() {
     return db.transaction(()=>{
       if (db.get("SELECT 1 FROM store_options WHERE key='demo_seed'")) return false;
-      FoldCatalog.forEach((product,position)=>{
-        const options=FoldListings[product.id];
-        const variantData=product.variants.map((v,i)=>({id:'demo-'+i,name:v.name,priceCents:Math.round(v.price*100)}));
-        const data={...options,name:product.name,en:product.en,category:product.category,subtitle:product.subtitle,format:product.format,
-          variants:variantData,defaultFields:options.fields};
-        db.run('INSERT OR IGNORE INTO products(id,revision,listed,position,data) VALUES(?,1,1,?,?)',product.id,position,encode(data));
+      demoProducts.forEach(({id,...data},position)=>{
+        db.run('INSERT OR IGNORE INTO products(id,revision,listed,position,data) VALUES(?,1,1,?,?)',id,position,encode(data));
       });
       db.run("INSERT INTO store_options(key,data) VALUES('demo_seed','true')");
       return true;
