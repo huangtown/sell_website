@@ -1,0 +1,38 @@
+# Local environment, private shop data and merchant credentials
+.env
+.env.*
+!.env.example
+product_site-private/
+**/alipay.json
+**/alipay-sandbox.json
+**/alipay-*.local.json
+*.pem
+*.key
+*.p12
+*.pfx
+*凭据*.txt
+STAFF-*.txt
+商家订单入口.html
+
+# Local databases, backups, imported statements and logs
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+*.bak
+*.csv
+backups/
+logs/
+*.log
+
+# Dependencies, local tooling and test output
+node_modules/
+coverage/
+.idea/
+.vscode/
+__pycache__/
+*.pyc
+Thumbs.db
+.DS_Store

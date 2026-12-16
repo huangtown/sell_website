@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN" data-layout="ledger" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>折页 Fold · 数字素材商店</title>
+  <script>
+    try {
+      if (localStorage.getItem("fold-shop-demo.theme") === "dark") document.documentElement.dataset.theme = "dark";
+    } catch {}
+  </script>
+  <link rel="stylesheet" href="store.css">
+  <link rel="stylesheet" href="ledger.css">
+  <link rel="stylesheet" href="gallery.css">
+  <link rel="stylesheet" href="studio.css">
+  <link rel="stylesheet" href="order-card.css">
+  <link rel="stylesheet" href="buyer-fields.css">
+  <link rel="stylesheet" href="field-editor.css">
+  <link rel="stylesheet" href="payment-settings.css">
+  <link rel="stylesheet" href="cashier.css">
+  <link rel="stylesheet" href="account-ui.css">
+  <link rel="stylesheet" href="delivery.css">
+  <link rel="stylesheet" href="order-center.css">
+</head>
+<body>
+  <header class="shop-head">
+    <div class="shop-head-inner">
+      <div class="shop-brand"><i class="fold-mark" aria-hidden="true"></i><strong>折页</strong><span>Fold</span></div>
+      <nav aria-label="演示版式" class="view-nav">
+        <a href="#ledger" data-view="ledger"><i class="view-symbol list-symbol"></i>价目表</a>
+        <a href="#gallery" data-view="gallery"><i class="view-symbol grid-symbol"></i>封面画廊</a>
+        <a href="#studio" data-view="studio"><i class="view-symbol panel-symbol"></i>预览台</a>
+      </nav>
+      <div class="shop-tools">
+        <button type="button" id="account-button" class="orders-button">登录 / 注册</button>
+        <button type="button" id="merchant-fields-button" class="orders-button">商家配置</button>
+        <button type="button" id="theme-button" class="theme-button" aria-label="切换深色主题" title="切换深色主题"><i aria-hidden="true"></i></button>
+        <button type="button" id="orders-button" class="orders-button"><i class="receipt-symbol" aria-hidden="true"></i>我的订单</button>
+      </div>
+    </div>
+  </header>
+  <main id="store"></main>
+  <dialog id="shop-dialog" aria-labelledby="dialog-title">
+    <div class="dialog-top"><span><i class="mini-mark"></i>折页 Fold</span><button type="button" class="close-button" aria-label="关闭窗口">×</button></div>
+    <div id="dialog-content"></div>
+  </dialog>
+  <noscript>请启用 JavaScript 以体验选购和模拟提货。</noscript>
+  <script src="merchant.js"></script>
+  <script src="catalog-fixtures.js"></script>
+  <script src="catalog-filters.js"></script>
+  <script src="field-settings.js"></script>
+  <script src="buyer-fields.js"></script>
+  <script src="field-editor.js"></script>
+  <script src="demo-codes.js"></script>
+  <script src="payment-settings.js"></script>
+  <script src="cashier.js"></script>
+  <script src="wallet.js"></script>
+  <script src="account-ui.js"></script>
+  <script src="delivery-format.js"></script>
+  <script src="delivery.js"></script>
+  <script src="delivery-editor.js"></script>
+  <script src="merchant-access.js"></script>
+  <script src="order-center.js"></script>
+  <script src="store.js"></script>
+  <script src="ledger.js"></script>
+  <script src="gallery.js"></script>
+  <script src="studio.js"></script>
+  <script>FoldStore.start();</script>
+</body>
+</html>

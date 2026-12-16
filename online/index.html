@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light" data-layout="ledger">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>折页 Fold</title>
+  <link rel="stylesheet" href="/assets/store.css">
+  <link rel="stylesheet" href="/assets/ledger.css">
+  <link rel="stylesheet" href="/assets/gallery.css">
+  <link rel="stylesheet" href="/assets/studio.css">
+  <link rel="stylesheet" href="/assets/order-card.css">
+  <link rel="stylesheet" href="/assets/account-ui.css">
+  <link rel="stylesheet" href="/assets/buyer-fields.css">
+  <link rel="stylesheet" href="/assets/cashier.css">
+  <link rel="stylesheet" href="/assets/delivery.css">
+  <link rel="stylesheet" href="/assets/field-editor.css">
+  <link rel="stylesheet" href="/assets/order-center.css">
+  <link rel="stylesheet" href="/online/online.css">
+  <link rel="stylesheet" href="/online/purchases.css">
+</head>
+<body>
+  <header class="shop-head"><div class="shop-head-inner">
+    <a class="shop-brand" href="#ledger"><i class="fold-mark" aria-hidden="true"></i><strong>折页</strong><span>Fold</span></a>
+    <nav aria-label="商品展示方式" class="view-nav">
+      <a href="#ledger" data-view="ledger"><i class="view-symbol"></i>价目表</a>
+      <a href="#gallery" data-view="gallery"><i class="view-symbol"></i>封面画廊</a>
+      <a href="#studio" data-view="studio"><i class="view-symbol"></i>预览台</a>
+    </nav>
+    <div class="shop-tools">
+      <button type="button" id="account-button" class="orders-button">登录 / 注册</button>
+      <button type="button" id="merchant-button" class="orders-button">商家工作台</button>
+      <button type="button" id="orders-button" class="orders-button"><i class="receipt-symbol" aria-hidden="true"></i>我的订单</button>
+      <button type="button" id="contact-button" class="orders-button">联系客服</button>
+      <button type="button" id="theme-button" class="theme-button" aria-label="切换深色主题"><i aria-hidden="true"></i></button>
+    </div>
+  </div></header>
+  <main id="store"></main>
+  <dialog id="shop-dialog" aria-labelledby="dialog-title">
+    <div class="dialog-top"><span><i class="mini-mark"></i>折页 Fold</span><button type="button" class="close-button" aria-label="关闭窗口">×</button></div>
+    <div id="dialog-content"></div>
+  </dialog>
+  <noscript>请启用 JavaScript 以浏览商品与订单。</noscript>
+  <script src="/assets/catalog-filters.js"></script>
+  <script src="/assets/ledger.js"></script>
+  <script src="/assets/gallery.js"></script>
+  <script src="/assets/studio.js"></script>
+  <script src="/assets/account-ui.js"></script>
+  <script src="/assets/buyer-fields.js"></script>
+  <script src="/assets/cashier.js"></script>
+  <script src="/assets/delivery-format.js"></script>
+  <script src="/assets/delivery.js"></script>
+  <script src="/assets/delivery-editor.js"></script>
+  <script src="/assets/field-editor.js"></script>
+  <script src="/assets/order-center.js"></script>
+  <script src="/online/account.js"></script>
+  <script src="/online/team.js"></script>
+  <script src="/online/contact.js"></script>
+  <script src="/online/purchases.js"></script>
+  <script src="/online/merchant.js"></script>
+  <script src="/online/main.js"></script>
+</body>
+</html>

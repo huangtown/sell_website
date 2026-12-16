@@ -1,0 +1,8 @@
+{
+  "mode": "sandbox",
+  "appId": "填写沙箱应用 App ID",
+  "sellerId": "填写沙箱卖家 PID",
+  "privateKeyFile": "merchant-private.pem",
+  "publicKeyFile": "alipay-public.pem",
+  "publicOrigin": ""
+}

@@ -1,0 +1,166 @@
+/* Desktop order card. The merchant copy and the dialog have independent scroll areas. */
+#shop-dialog.is-checkout {
+  width: min(712px, calc(100vw - 32px));
+  max-height: calc(100vh - 40px);
+  max-height: calc(100dvh - 40px);
+  border-radius: 24px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--hair-2) transparent;
+}
+#shop-dialog.is-checkout .dialog-top { padding: 12px 25px 0; }
+#shop-dialog.is-checkout .dialog-top > span { color: var(--ink-3); font-size: 12px; }
+#shop-dialog.is-checkout .mini-mark { width: 12px; height: 14px; background: currentColor; }
+#shop-dialog.is-checkout #dialog-content { padding: 4px 28px 24px; }
+#shop-dialog.is-checkout #dialog-title {
+  margin: 0 0 14px; font-size: 27px; font-weight: 650; line-height: 1.2; letter-spacing: -.045em;
+}
+
+#shop-dialog .checkout-merchant {
+  padding: 13px 16px;
+  border: 1px solid var(--hair);
+  border-radius: 15px;
+  background: var(--tile);
+  overflow-wrap: anywhere;
+}
+#shop-dialog .merchant-title {
+  margin: 0; color: var(--ink); font-size: 17.5px; line-height: 1.4; font-weight: 650; letter-spacing: -.025em;
+}
+#shop-dialog .merchant-copy {
+  max-height: 77px; overflow-y: auto; margin-top: 5px; padding-right: 5px;
+  scrollbar-color: var(--hair-2) transparent; scrollbar-width: thin;
+}
+#shop-dialog .merchant-copy p { margin: 3px 0 0; color: var(--ink-2); font-size: 13px; line-height: 1.55; }
+#shop-dialog .merchant-copy p:first-child { margin-top: 0; }
+#shop-dialog .merchant-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
+#shop-dialog .merchant-tags:empty { display: none; }
+#shop-dialog .merchant-tags span {
+  display: inline-flex; align-items: center; min-height: 21px; padding: 2px 7px; border-radius: 6px;
+  border: 1px solid var(--hair-2); color: var(--ink-2); font-size: 11px; line-height: 1.3;
+}
+#shop-dialog .merchant-tags span:first-child {
+  background: color-mix(in srgb, var(--s-coding) 11%, transparent);
+  border-color: transparent; color: var(--s-coding); font-weight: 600;
+}
+
+#shop-dialog.is-checkout #payment-form {
+  display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); column-gap: 24px;
+  grid-template-areas: "fields fields" "fees total" "fees channels" "fees errors" "fees actions";
+}
+#shop-dialog .checkout-balance { grid-area:channels; display:grid; gap:3px; margin:10px 0 5px; padding:9px 12px; background:var(--tile); border-radius:10px; font-size:13px; }
+#shop-dialog .checkout-balance span { color:var(--ink-2); }
+#shop-dialog .checkout-balance small { color:var(--blue); }
+#account-button { max-width:190px; overflow:hidden; }
+.merchant-settings-menu { display:grid; gap:9px; }
+.merchant-settings-menu button { text-align:left; color:var(--ink); background:var(--tile); border:1px solid var(--hair); border-radius:14px; padding:15px 18px; }
+.merchant-settings-menu button:hover { background:var(--tile-hi); }
+.merchant-settings-menu b,.merchant-settings-menu small { display:block; }
+.merchant-settings-menu small { color:var(--ink-3); font-size:13px; margin-top:4px; }
+#shop-dialog .checkout-fields {
+  grid-area: fields; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 14px;
+  min-width: 0; margin: 15px 0; padding: 0 0 15px; border-bottom: 1px solid var(--hair);
+}
+#shop-dialog .checkout-fields h3,
+#shop-dialog .fee-heading h3 {
+  margin: 0; color: var(--ink); font-size: 15px; font-weight: 650; line-height: 1.45; letter-spacing: -.015em;
+}
+#shop-dialog .checkout-fields h3 { grid-column: 1 / -1; }
+#shop-dialog .checkout-fields .order-license { grid-column:1/-1; max-width:340px; margin:0 0 8px; }
+#shop-dialog #buyer-form-fields { grid-column:1/-1; min-width:0; padding:5px 0; }
+#shop-dialog .buyer-local-note { grid-column:1/-1; color:var(--ink-3); font-size:12px; }
+#shop-dialog .receipt-answers h3 { font-size:15px; margin:12px 0; }
+#shop-dialog .receipt-answers .order-data { grid-template-columns:minmax(64px,32%) minmax(0,1fr); }
+#shop-dialog .receipt-answers dt, #shop-dialog .receipt-answers dd { overflow-wrap:anywhere; white-space:pre-wrap; }
+#shop-dialog .receipt-answers .receipt-attachment { margin:0; }
+#shop-dialog .checkout-grid {
+  display: grid; grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px;
+}
+#shop-dialog .checkout-fields .shop-field { min-width: 0; margin: 3px 0 0; font-size: 12px; line-height: 1.4; font-weight: 550; }
+#shop-dialog .checkout-fields .shop-field:has(textarea) { grid-column: 1; grid-row: 3 / 5; }
+#shop-dialog .checkout-fields .shop-field :is(input, select, textarea) {
+  display: block; width: 100%; min-width: 0; margin: 4px 0 0; padding: 7px 10px;
+  border: 1px solid var(--hair-2); border-radius: 9px; background: var(--bg-elev); color: var(--ink);
+  font: 400 13px/1.45 var(--font-sans); box-shadow: none;
+}
+#shop-dialog .checkout-fields .shop-field :is(input, select) { height: 35px; }
+#shop-dialog .checkout-fields .shop-field textarea { min-height: 55px; resize: vertical; }
+#shop-dialog .checkout-fields .shop-field :is(input, textarea)::placeholder { color: var(--ink-3); }
+#shop-dialog .checkout-fields .shop-field :is(input, select, textarea):focus-visible,
+#shop-dialog .quantity-controls :is(button, input):focus-visible {
+  outline: 2px solid var(--blue); outline-offset: 1px;
+}
+#shop-dialog .checkout-fields .upload-field { grid-column: 2; grid-row: 3; }
+#shop-dialog .upload-field input[type="file"] { padding: 2px 7px 2px 3px; color: var(--ink-3); font-size: 12px; }
+#shop-dialog .upload-field input[type="file"]::file-selector-button {
+  height: 27px; margin-right: 8px; padding: 0 10px; border: 0; border-radius: 6px;
+  background: var(--tile-hi); color: var(--ink-2); font: inherit; cursor: pointer;
+}
+#shop-dialog .upload-field input[type="file"]::file-selector-button:hover { background: var(--tile-3); }
+#shop-dialog .upload-note { grid-column: 2; grid-row: 4; display: block; color: var(--ink-3); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+#shop-dialog .upload-field:has(input:user-invalid) + .upload-note { color: var(--s-media); }
+
+#shop-dialog .fee-section { grid-area: fees; min-width: 0; }
+#shop-dialog .fee-heading, #shop-dialog .checkout-total,
+#shop-dialog .fee-lines > div { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+#shop-dialog .quantity-controls {
+  display: inline-flex; align-items: center; gap: 1px; padding: 2px;
+  border: 1px solid var(--hair); border-radius: 8px; background: var(--tile);
+}
+#shop-dialog .quantity-controls button, #shop-dialog .quantity-controls input {
+  height: 25px; padding: 0; color: var(--ink); border: 0; text-align: center;
+}
+#shop-dialog .quantity-controls button { width: 26px; background: transparent; border-radius: 5px; font-size: 16px; line-height: 1; }
+#shop-dialog .quantity-controls button:hover:enabled { background: var(--tile-3); }
+#shop-dialog .quantity-controls button:disabled { color: var(--ink-4); cursor: default; opacity: .55; }
+#shop-dialog .quantity-controls #quantity {
+  width: 36px; border-radius: 4px; background: var(--bg-elev);
+  font: 550 13px/1 var(--mono); appearance: textfield;
+}
+#shop-dialog #quantity::-webkit-inner-spin-button,
+#shop-dialog #quantity::-webkit-outer-spin-button { appearance: none; margin: 0; }
+#shop-dialog .fee-lines { display: grid; gap: 4px; margin: 9px 0 0; font-size: 12.5px; line-height: 1.45; }
+#shop-dialog .fee-lines > div { align-items: baseline; }
+#shop-dialog .fee-lines dt { color: var(--ink-3); overflow-wrap: anywhere; }
+#shop-dialog .fee-lines dd { margin: 0; text-align: right; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+#shop-dialog #dialog-content .fee-formula {
+  margin: 7px 0 0; color: var(--ink-3); font: 11.5px/1.6 var(--mono); overflow-wrap: anywhere;
+}
+#shop-dialog .checkout-total {
+  grid-area: total; align-self: start; align-items: baseline; min-width: 0; margin-top: 2px;
+  color: var(--ink-2); font-size: 13px;
+}
+#shop-dialog .checkout-total #total { color: var(--ink); font-size: 29px; font-weight: 650; line-height: 1.2; letter-spacing: -.055em; font-variant-numeric: tabular-nums; }
+#shop-dialog #dialog-content .checkout-errors { grid-area: errors; margin: 6px 0 0; color: var(--s-media); font-size: 12px; line-height: 1.55; }
+#shop-dialog .checkout-actions { grid-area: actions; align-self: end; display: grid; grid-template-columns: minmax(58px, .5fr) minmax(0, 1fr); gap: 7px; margin-top: 10px; }
+#shop-dialog .checkout-actions :is(.action-main, .action-alt) { min-height: 38px; margin: 0; font-size: 14px; }
+#shop-dialog .checkout-actions .action-main { font-weight: 600; }
+#shop-dialog .checkout-actions .action-main:disabled { opacity: .6; cursor: progress; }
+
+/* Receipts can contain many redemption codes and a buyer-supplied attachment. */
+#shop-dialog .order-data { grid-template-columns: max-content minmax(0, 1fr); }
+#shop-dialog .receipt-attachment {
+  min-width: 0; margin: 12px 0 16px; padding: 10px 12px;
+  border: 1px solid var(--hair); border-radius: 12px; background: var(--tile);
+}
+#shop-dialog .receipt-attachment summary { color: var(--ink-2); font-size: 13px; cursor: pointer; overflow-wrap: anywhere; }
+#shop-dialog .receipt-attachment img { display: block; max-width: 100%; max-height: 220px; object-fit: contain; margin: 9px auto 0; border-radius: 7px; }
+#shop-dialog textarea.delivery-code {
+  display: block; width: 100%; max-width: 100%; min-height: 46px; max-height: 210px;
+  padding: 10px 12px; line-height: 1.5; font-size: 16px; resize: vertical; overflow: auto;
+}
+.order-count-keys { white-space: pre; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 580px) {
+  #shop-dialog.is-checkout { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); border-radius: 18px; }
+  #shop-dialog.is-checkout .dialog-top { padding: 10px 16px 0; }
+  #shop-dialog.is-checkout #dialog-content { padding: 3px 16px 19px; }
+  #shop-dialog .checkout-merchant { padding: 11px 12px; }
+  #shop-dialog.is-checkout #payment-form { display: block; }
+  #shop-dialog .checkout-fields { display: block; }
+  #shop-dialog .checkout-fields .shop-field { margin-top: 8px; }
+  #shop-dialog .upload-note { margin-top: 4px; }
+  #shop-dialog .checkout-total { margin-top: 13px; padding-top: 10px; border-top: 1px solid var(--hair); }
+}
+@media (max-width: 390px) {
+  #shop-dialog .checkout-grid { grid-template-columns: 1fr; gap: 0; }
+}

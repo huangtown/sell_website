@@ -1,0 +1,111 @@
+(() => {
+  const escape = value => String(value ?? '').replace(/[&<>"']/g, char =>
+    ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[char]);
+  const money = value => Number(value).toLocaleString('zh-CN', {maximumFractionDigits: 2});
+  const art = index => [
+    'coast', 'grid', 'paper', 'type', 'light', 'dots'
+  ][index % 6];
+  const artwork = (product, index, large) => `
+    <div class="ld-art ld-art--${art(index)}${large ? ' ld-art--cover' : ''}" aria-hidden="true">
+      <span class="ld-art-shape"></span>
+      ${large ? `<span class="ld-cover-id">${escape(product.code)}</span><span class="ld-cover-name">${escape(product.en)}</span>` : ''}
+    </div>`;
+  const arrow = '<span aria-hidden="true">→</span>';
+
+  window.views = window.views || {};
+  window.views.ledger = function (root, api) {
+    const products = api.products;
+    const stock = window.FoldCatalogStock;
+    let selected = -1;
+    let variant = 0;
+    root.innerHTML = `
+      <div class="ledger">
+        <section class="ld-hero" aria-labelledby="ld-heading">
+          <div class="ld-specimen" aria-hidden="true"><i></i><i></i><i></i></div>
+          <h1 id="ld-heading">创意素材<span>价目表</span></h1>
+          <p>按格式与价格浏览素材，可选个人或商业使用授权。</p>
+        </section>
+        <section aria-labelledby="ld-items-heading">
+          <h2 id="ld-items-heading" class="ld-list-title">商品目录</h2>
+          <div class="ld-find"></div>
+          <div class="ld-shop">
+            <div class="ld-items">
+              <div class="ld-colheads" aria-hidden="true">
+                <span>商品名称</span><span>文件格式</span><span>起售价</span><span></span>
+              </div>
+              <div class="ld-rows"></div>
+            </div>
+            <aside class="ld-detail" aria-label="所选商品" tabindex="-1"></aside>
+          </div>
+        </section>
+      </div>`;
+    const wrap = root.querySelector('.ledger');
+    const rows = wrap.querySelector('.ld-rows');
+    const detail = wrap.querySelector('.ld-detail');
+    const shop = wrap.querySelector('.ld-shop');
+
+    function renderRow(index) {
+      const product = products[index];
+      const inventory = stock.list(product.variants, escape);
+      return `
+        <button type="button" class="ld-row" data-item="${index}" data-kind="${escape(product.category)}" aria-pressed="${index === selected}" aria-haspopup="dialog" aria-label="选购${escape(product.name)}，${money(product.price)} 元起，${escape(product.format)}${inventory.description}">
+          <span class="ld-row-item">${artwork(product, index, false)}<span class="ld-row-titles">
+            <strong>${escape(product.name)}</strong><small>${escape(product.en)}</small>
+            ${inventory.html}
+          </span></span>
+          <span class="ld-row-format">${escape(product.format)}</span>
+          <span class="ld-price"><small>¥</small>${money(product.price)}</span>
+          <span class="ld-row-arrow" aria-hidden="true">›</span>
+        </button>`;
+    }
+    function showDetail() {
+      const product = products[selected];
+      const options = product.variants?.length ? product.variants : [{name: '标准版', price: product.price}];
+      const price = options[variant].price;
+      const unavailable = stock.unavailable(options[variant]);
+      detail.dataset.kind = product.category;
+      detail.innerHTML = `
+        <div class="ld-detail-cap"><span>当前选购</span><small><i aria-hidden="true"></i>${escape(product.category)}</small></div>
+        ${artwork(product, selected, true)}
+        <h2>${escape(product.name)}</h2>
+        <p class="ld-subtitle">${escape(product.subtitle)}</p>
+        <fieldset class="ld-options"><legend>选择规格</legend>
+          ${options.map((option, index) => `<button type="button" data-option="${index}" aria-pressed="${index === variant}">${escape(option.name)}${stock.badge(option)}</button>`).join('')}
+        </fieldset>
+        <div class="ld-total"><span>授权单价</span><strong><small>¥</small>${money(price)}</strong></div>
+        <button class="ld-buy" type="button" ${unavailable?'disabled':''}><span>${unavailable?stock.label(options[variant]):'立即购买'}</span>${unavailable?'':arrow}</button>`;
+    }
+    rows.addEventListener('click', event => {
+      const button = event.target.closest('[data-item]');
+      if (!button) return;
+      const index = Number(button.dataset.item);
+      if (index !== selected || stock.unavailable(products[selected].variants?.[variant])) {
+        selected = index;
+        variant = stock.initial(products[index].variants);
+        rows.querySelectorAll('button').forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+        showDetail();
+      }
+      api.buy(products[selected].id, variant);
+    });
+    detail.addEventListener('click', event => {
+      const optionButton = event.target.closest('[data-option]');
+      if (optionButton) {
+        variant = Number(optionButton.dataset.option);
+        showDetail();
+        detail.querySelector(`[data-option="${variant}"]`).focus({preventScroll: true});
+      } else if (event.target.closest('.ld-buy')) {
+        api.buy(products[selected].id, variant);
+      }
+    });
+    api.mountFilters(wrap.querySelector('.ld-find'), visibleIndices => {
+      shop.hidden = visibleIndices.length === 0;
+      if (!visibleIndices.includes(selected)) {
+        selected = visibleIndices[0] ?? -1;
+        variant = stock.initial(products[selected]?.variants);
+        if (selected === -1) detail.replaceChildren();
+        else showDetail();
+      }
+      rows.innerHTML = visibleIndices.map(renderRow).join('');
+    });
+  };
+})();

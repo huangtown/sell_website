@@ -1,0 +1,75 @@
+.bf-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr));
+  gap: 15px 16px;
+}
+.bf-fields:empty { display: none; }
+.bf-field {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.bf-field[hidden] { display: none; }
+.bf-field:is([data-field-type="textarea"], [data-field-type="multi"], [data-field-type="radio"], [data-field-type="file"]) {
+  grid-column: 1 / -1;
+}
+.bf-label {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  margin: 0 0 6px;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 580;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.bf-status { margin-inline-start: 6px; font-size: 11px; color: var(--ink-3); font-weight: 400; white-space: nowrap; }
+.bf-input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 9px 11px;
+  border: 1px solid var(--hair-2);
+  border-radius: 11px;
+  background: var(--bg-elev);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.bf-input::placeholder { color: var(--ink-3); }
+textarea.bf-input { resize: vertical; }
+.bf-input[type="file"] { overflow: hidden; font-size: 13px; }
+.bf-input::file-selector-button {
+  margin-inline-end: 8px;
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--tile);
+  color: var(--ink-2);
+  font: inherit;
+  cursor: pointer;
+}
+.bf-hint { margin-top: 5px; color: var(--ink-3); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.bf-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.bf-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--hair-2);
+  border-radius: 10px;
+  color: var(--ink-2);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.bf-choice input { flex: none; margin: 0; accent-color: var(--blue-bg); }
+.bf-choice:has(input:checked) { background: var(--blue-soft); border-color: var(--blue); color: var(--ink); }
+.bf-input:focus-visible, .bf-choice:has(input:focus-visible) { outline: 3px solid var(--blue); outline-offset: 2px; }
+.bf-choice input:focus-visible { outline: none; }
