@@ -67,6 +67,8 @@ function listing(raw,previous,allocateId) {
     category:text(raw.category,'分类',60),format:text(raw.format ?? '', '交付格式',120,{optional:true}),
     subtitle:text(raw.subtitle ?? '', '商品摘要',300,{optional:true}),
     title:text(raw.title || name,'订购标题',160),
+    purchaseNotice:text(own(raw,'purchaseNotice')?raw.purchaseNotice:previous?.purchaseNotice ?? '',
+      '购买须知',3000,{optional:true}),
     content:list(raw.content ?? [],'说明段落',25).map(p=>text(p,'商品说明',3000)),
     tags:[...new Set(list(raw.tags ?? [],'标签',12).map(t=>text(t,'标签',36)))],
     variants,

@@ -7,6 +7,7 @@ const names={alipay:'支付宝',wechat:'微信支付'};
 const rechargeLife=15*60*1000;
 const balanceLimit=Number.MAX_SAFE_INTEGER;
 const maxPurchaseAttachmentBytes=5*1024*1024;
+const noticeWaitMs=5000;
 
 function commerce(db,catalog,{sandbox=false,alipay,alipaySandboxCheckout=false,upstream}={}) {
   function channels() {
@@ -49,9 +50,15 @@ function commerce(db,catalog,{sandbox=false,alipay,alipaySandboxCheckout=false,u
       const existing=db.get(checkoutLookup+' WHERE a.user_id=? AND a.product_id=? AND a.seen_at IS NULL',actor.id,productId);
       if (existing?.order_number) return {requestId:existing.id,number:existing.order_number};
       const product=catalog.present(catalog.read(productId));
-      if (existing) return {requestId:existing.id,product};
-      const requestId=id('CO-');
-      db.run('INSERT INTO checkout_attempts(id,user_id,product_id,created_at) VALUES(?,?,?,?)',requestId,actor.id,productId,now());
+      const requestId=existing?.id ?? id('CO-');
+      const started=now();
+      if (!existing) db.run('INSERT INTO checkout_attempts(id,user_id,product_id,created_at) VALUES(?,?,?,?)',
+        requestId,actor.id,productId,started);
+      if (product.purchaseNotice) {
+        db.run('UPDATE checkout_attempts SET notice_revision=?,notice_started_at=? WHERE id=?',
+          product.revision,started,requestId);
+        return {requestId,product,noticeWaitMs};
+      }
       return {requestId,product};
     });
   }
@@ -87,6 +94,12 @@ function commerce(db,catalog,{sandbox=false,alipay,alipaySandboxCheckout=false,u
       const total=variant.priceCents*quantity+product.fees.reduce((acc,f)=>acc+f.cents,0);
       requireThat(amount===total,409,'价格已变动，请重新确认订单。','catalog_changed');
       const ref=id('FD-'),date=now(),files=[];
+      if (product.purchaseNotice) {
+        requireThat(checkout.notice_revision===product.revision && Number.isSafeInteger(checkout.notice_started_at),
+          409,'请重新打开商品结算并阅读当前购买须知。','purchase_notice_reload');
+        requireThat(input.noticeAccepted===true,409,'请确认已阅读购买须知。','purchase_notice_required');
+        requireThat(date-checkout.notice_started_at>=noticeWaitMs,409,'请阅读购买须知，满 5 秒后再确认购买。','purchase_notice_wait');
+      }
       const buyerAnswers=rules.submitted(product.fields,input.answers ?? {},f=>{
         const attachment=id('A-');
         files.push({...f,id:attachment});
@@ -95,7 +108,8 @@ function commerce(db,catalog,{sandbox=false,alipay,alipaySandboxCheckout=false,u
       requireThat(files.reduce((total,file)=>total+file.content.length,0)<=maxPurchaseAttachmentBytes,
         413,'本单附件合计不能超过 5 MiB，请移除部分文件后重试。','attachments_too_large');
       const snapshot={number:ref,accountId:actor.id,id:product.id,sku,title:product.title,variantName:variant.name,
-        date,quantity,unitCents:variant.priceCents,fees:product.fees,amount:total/100,buyerAnswers,catalogView:input.view};
+        date,quantity,unitCents:variant.priceCents,fees:product.fees,amount:total/100,buyerAnswers,catalogView:input.view,
+        ...(product.purchaseNotice?{purchaseNotice:product.purchaseNotice,purchaseNoticeAcceptedAt:date}:{})};
       const balanceCents=ledger(actor.id,false,total,ref,product.title,date);
       db.run('INSERT INTO orders(id,user_id,product_id,request_id,request_hash,amount_cents,created_at,snapshot) VALUES(?,?,?,?,?,?,?,?)',
         ref,actor.id,product.id,request,fingerprint,total,date,encode(snapshot));

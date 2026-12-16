@@ -7,7 +7,7 @@ window.FoldOnlineMerchant = (() => {
     return Number(a)*100+Number(b.padEnd(2,'0'));
   };
   const split=value=>value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
-  const blank=()=>({id:null,name:'',en:'',category:'',format:'',subtitle:'',title:'',tags:[],content:[],fees:[],variants:[],listed:false});
+  const blank=()=>({id:null,name:'',en:'',category:'',format:'',subtitle:'',title:'',purchaseNotice:'',tags:[],content:[],fees:[],variants:[],listed:false});
   const requiredMark=(visible=true)=>`<small class="product-required" aria-hidden="true" ${visible?'':'hidden'}>必填</small>`;
 
   function mount(root,api) {
@@ -81,9 +81,9 @@ window.FoldOnlineMerchant = (() => {
         saveFields:(_,list)=>replace({fields:list}),resetFields:()=>replace({reset:true})});
     }
     function copy(product) {
-      const {name,en,category,format,subtitle,title,tags,content,fields,fees,variants}=product;
+      const {name,en,category,format,subtitle,title,purchaseNotice,tags,content,fields,fees,variants}=product;
       edit({
-        ...blank(),name,en,category,format,subtitle,title,tags,content,fields,fees,
+        ...blank(),name,en,category,format,subtitle,title,purchaseNotice,tags,content,fields,fees,
         variants:variants.map(({name,priceCents,enabled})=>({name,priceCents,enabled}))
       },{copied:true});
     }
@@ -107,6 +107,12 @@ window.FoldOnlineMerchant = (() => {
               ${area('商品说明（每行一段）','content',product.content.join('\n'))}
               ${area('商品标签（每行一个）','tags',product.tags.join('\n'))}
             </div>
+            <h3><label for="product-purchase-notice">购买须知（选填）</label></h3>
+            <div class="on-field">
+              <textarea id="product-purchase-notice" name="purchaseNotice" rows="4" maxlength="3000"
+                aria-describedby="product-purchase-notice-hint">${escape(product.purchaseNotice ?? '')}</textarea>
+            </div>
+            <p class="om-muted" id="product-purchase-notice-hint">填写后，买家须阅读 5 秒并确认，才能支付。最多 3000 字。</p>
             <h3>商品规格${requiredMark()}</h3>
             <p class="om-muted">至少保留一个规格，商品售价填写在这里。在售规格必须填写单价。${copied && product.variants.length>20?'新商品最多保存 20 个规格，请移除不需要的规格。':''}</p>
             <div id="edit-variants"></div><button type="button" class="delivery-link" id="add-variant">＋ 添加规格</button>
@@ -151,6 +157,7 @@ window.FoldOnlineMerchant = (() => {
       function draft() {
         const input=Object.fromEntries(new FormData(form));
         input.title=input.title.trim();
+        input.purchaseNotice=input.purchaseNotice.trim();
         input.listed=form.elements.listed.checked;
         input.content=split(input.content);
         input.tags=split(input.tags);
@@ -189,7 +196,8 @@ window.FoldOnlineMerchant = (() => {
         detail.dataset.kind=category;
         detail.innerHTML=FoldCatalogDetail.render({name,category,subtitle:input.subtitle.trim(),variants},selected,{preview:true});
         order.querySelector('[data-order-card]').innerHTML=renderMerchantCard({
-          title:input.title || name || '商品名称',content:input.content,tags:[...new Set(input.tags)]
+          title:input.title || name || '商品名称',content:input.content,tags:[...new Set(input.tags)],
+          purchaseNotice:input.purchaseNotice
         });
         spec.disabled=!variants.length;
         spec.innerHTML=variants.map((v,i)=>`<option value="${i}">${escape(v.name)} · ${previewMoney(v.priceCents)}</option>`).join('')

@@ -73,7 +73,7 @@ node server/admin.js create-staff --sandbox sample-finance finance
 
 ### 备份与升级
 
-当前数据库版本为 18。版本 18 从已有采购档案中补建上游单号索引，不改写原有响应、审计日志或订单状态。升级前先暂停接单，等正在采购的任务结束，停止旧 API 和提货进程。备份和校验命令以只读方式打开原库，不会提前升级。请使用站点外的已有目录和新文件名。以下命令针对验收库，普通预付额度模式需去掉 `--sandbox`，确认 `FOLD_DB` 指向对应库。
+当前数据库版本为 19。版本 19 为结算记录增加购买须知的阅读计时字段，既有订单和余额保持原值。升级前先暂停接单，等正在采购的任务结束，停止旧 API 和提货进程。备份和校验命令以只读方式打开原库，不会提前升级。请使用站点外的已有目录和新文件名。以下命令针对验收库，普通预付额度模式需去掉 `--sandbox`，确认 `FOLD_DB` 指向对应库。
 
 ```powershell
 node server/admin.js backup 'D:/Cache/Pycharm_Data/product_site-private/online/sandbox/fold-backup.sqlite' --sandbox
@@ -127,6 +127,10 @@ node --test server/shop.test.js server/alipay.test.js server/finance.test.js
 普通模式可独立设置 `FOLD_PUBLIC_ORIGIN`，例如 `https://shop.example.com`。请替换为实际对外的 HTTPS 地址，只填写一个站点，可附端口，不带路径、查询、凭据或片段。API 仍监听本机 127.0.0.1，由反向代理负责证书和 HTTPS，并限制对外可访问的域名。配置站点地址不会打开线上充值。
 
 代理应保留浏览器的 `Origin`，建议同时保留原始 `Host`。若代理改写为本机 `Host`，须保留原始 `Origin`，以便登录和退出正确设置及清除带 `Secure` 的会话 Cookie。服务不根据转发域名或协议头判断站点。未配置公网地址时，普通模式仅接受本机地址。`--sandbox` 忽略公网配置，请勿将模拟充值环境接入公网。支付宝联调若同时指定回调站点和 `FOLD_PUBLIC_ORIGIN`，两者须一致。
+
+## 购买须知
+
+店主或运营可在「商家工作台 → 商品与库存」新建或编辑商品时填写「购买须知」，最多 3,000 字，支持换行。留空时买家可按原流程付款。填写后，已登录的买家在订单确认页看到须知，等待 5 秒并勾选同意后才能用余额付款。商品内容更新后，买家需要重新打开结算页确认。已付订单保存成交时的须知和确认时间。
 
 ## 上游自动提货
 

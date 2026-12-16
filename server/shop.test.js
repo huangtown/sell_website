@@ -41,6 +41,79 @@ async function funding(client,amountCents) {
   return client('/api/recharges/'+data.number+'/simulate','POST',{});
 }
 
+test('purchase notice waits for the current checkout and requires confirmation before debiting',async t=>{
+  const {shop,client}=await start(t);
+  const owner=client(),buyer=client();
+  await shop.users.create('NoticeOwner','fixtures-demo','owner');
+  await login(owner,'NoticeOwner');
+  const {data:{account}}=await signUp(buyer,'NoticeBuyer');
+  await funding(buyer,5000);
+  const catalogPath='/api/staff/catalog/sun';
+  const original=(await owner('/api/staff/catalog')).data.find(p=>p.id==='sun');
+  const old=(await checkout(buyer,account,original.id)).data;
+  assert.equal(old.noticeWaitMs,undefined);
+  const notice='首次使用时请先阅读。\n\n第二段 <b>普通文本</b>';
+  const saved=(await owner(catalogPath,'PUT',{...original,purchaseNotice:' '+notice+' '})).data;
+  assert.equal(saved.purchaseNotice,notice);
+  const buyPath='/api/purchases';
+  const input={requestId:old.requestId,productId:saved.id,revision:saved.revision,
+    sku:saved.variants[0].id,quantity:1,amountCents:saved.variants[0].priceCents};
+  const reject=async(extra,code)=>{
+    const response=await buyer(buyPath,'POST',{...input,...extra});
+    assert.equal(response.status,409);
+    assert.equal(response.data.code,code);
+  };
+  await reject({noticeAccepted:true},'purchase_notice_reload');
+  const prepared=(await checkout(buyer,account,saved.id)).data;
+  assert.equal(prepared.requestId,input.requestId);
+  assert.equal(prepared.product.purchaseNotice,notice);
+  assert.equal(prepared.noticeWaitMs,5000);
+  await reject({noticeAccepted:true},'purchase_notice_wait');
+  const ageAttempt=()=>shop.db.run('UPDATE checkout_attempts SET notice_started_at=? WHERE id=?',
+    Date.now()-prepared.noticeWaitMs-1000,input.requestId);
+  ageAttempt();
+  await reject({noticeAccepted:'true'},'purchase_notice_required');
+  assert.equal((await checkout(buyer,account,saved.id)).data.requestId,input.requestId);
+  await reject({noticeAccepted:true},'purchase_notice_wait');
+  assert.equal((await buyer('/api/wallet')).data.balanceCents,5000);
+  assert.equal(shop.db.get('SELECT count(*) AS n FROM orders').n,0);
+  ageAttempt();
+  const paid=await buyer(buyPath,'POST',{...input,noticeAccepted:true});
+  assert.equal(paid.status,201);
+  assert.equal(paid.data.balanceCents,5000-input.amountCents);
+  const order=JSON.parse(shop.db.get('SELECT snapshot FROM orders WHERE id=?',paid.data.number).snapshot);
+  assert.equal(order.purchaseNotice,notice);
+  assert.equal(order.purchaseNoticeAcceptedAt,order.date);
+  assert.equal((await owner(catalogPath,'PUT',{...saved,purchaseNotice:'新须知'})).status,200);
+  assert.equal((await buyer(buyPath,'POST',{...input,noticeAccepted:true})).data.number,paid.data.number);
+  assert.equal((await checkout(buyer,account,saved.id)).data.number,paid.data.number);
+  assert.equal((await buyer('/api/wallet')).data.balanceCents,5000-input.amountCents);
+});
+
+test('product updates preserve a missing purchase notice, allow clearing and record the change',async t=>{
+  const {shop,client}=await start(t);
+  const owner=client();
+  await shop.users.create('NoticeEditor','fixtures-demo','owner');
+  await login(owner,'NoticeEditor');
+  const listing={name:'须知样品',category:'验收',variants:[{name:'标准',priceCents:100}]};
+  assert.equal((await owner('/api/staff/catalog','POST',{...listing,purchaseNotice:'字'.repeat(3001)})).status,400);
+  const notice='下单须知\n第二行';
+  const created=await owner('/api/staff/catalog','POST',{...listing,purchaseNotice:notice});
+  assert.equal(created.status,201);
+  const {purchaseNotice,...otherFields}=created.data;
+  const path='/api/staff/catalog/'+otherFields.id;
+  const preserved=await owner(path,'PUT',{...otherFields,subtitle:'更新摘要'});
+  assert.equal(preserved.status,200);
+  assert.equal(preserved.data.purchaseNotice,purchaseNotice);
+  const cleared=await owner(path,'PUT',{...preserved.data,purchaseNotice:'  '});
+  assert.equal(cleared.status,200);
+  assert.equal(cleared.data.purchaseNotice,'');
+  const entry=shop.db.get(`SELECT details FROM audit_log
+    WHERE subject=? AND action='catalog.update' ORDER BY id DESC LIMIT 1`,otherFields.id);
+  assert.equal(JSON.parse(entry.details).before.purchaseNotice,notice);
+  assert.equal(JSON.parse(entry.details).after.purchaseNotice,'');
+});
+
 test('authorized shop publication, roles, private attachments and immutable delivery',async t=>{
   const {shop,client}=await start(t);
   const owner=client(), first=client(), second=client(), accountant=client();

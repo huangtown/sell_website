@@ -45,8 +45,19 @@
 
 #shop-dialog.is-checkout #payment-form {
   display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); column-gap: 24px;
-  grid-template-areas: "fields fields" "fees total" "fees channels" "fees errors" "fees actions";
+  grid-template-areas: "notice notice" "fields fields" "fees total" "fees channels" "fees errors" "fees actions";
 }
+#shop-dialog .purchase-notice {
+  grid-area: notice; min-width:0; margin-top:12px; padding:12px 15px;
+  border:1px solid var(--hair-2); border-inline-start:3px solid var(--blue);
+  border-radius:10px; background:var(--bg-elev); color:var(--ink-2); font-size:13px;
+}
+#shop-dialog .purchase-notice h3 { margin:0 0 5px; color:var(--ink); font-size:15px; }
+.purchase-notice-copy { line-height:1.65; white-space:pre-wrap; overflow-wrap:anywhere; }
+.purchase-notice-confirm { display:flex; align-items:flex-start; gap:7px; margin-top:12px; color:var(--ink); cursor:pointer; }
+.purchase-notice-confirm input { flex:none; margin:3px 0 0; accent-color:var(--blue-bg); cursor:inherit; }
+.purchase-notice-confirm:has(input:disabled) { color:var(--ink-3); cursor:default; }
+#shop-dialog .purchase-notice #purchase-notice-status { margin:5px 0 0; color:var(--ink-3); font-size:12px; }
 #shop-dialog .checkout-balance { grid-area:channels; display:grid; gap:3px; margin:10px 0 5px; padding:9px 12px; background:var(--tile); border-radius:10px; font-size:13px; }
 #shop-dialog .checkout-balance span { color:var(--ink-2); }
 #shop-dialog .checkout-balance small { color:var(--blue); }

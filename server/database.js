@@ -134,8 +134,14 @@ function openStore(filename=process.env.FOLD_DB || defaultPath) {
     if (version===17) {
       db.exec(readFileSync(path.join(__dirname,'018-order-codes.sql'),'utf8'));
       require('./purchase-archive').indexOrderCodes(connection);
-      db.exec('PRAGMA user_version=18');
-    } else if (version!==18) throw new Error('Unsupported database schema version '+version);
+      version=18;
+    }
+    if (version===18) {
+      db.exec(readFileSync(path.join(__dirname,'019-purchase-notice.sql'),'utf8'));
+      db.exec('PRAGMA user_version=19');
+      version=19;
+    }
+    if (version!==19) throw new Error('Unsupported database schema version '+version);
   });
   return connection;
 }

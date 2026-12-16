@@ -76,9 +76,11 @@ function catalog(db,{sandbox=false,inventory:source}={}) {
       }
       audit(actor,prior?'catalog.update':'catalog.create',product,{before:prior?{
         name:prior.name,en:prior.en,category:prior.category,format:prior.format,subtitle:prior.subtitle,title:prior.title,
-        content:prior.content,tags:prior.tags,listed:prior.listed,variants:prior.variants,fees:prior.fees,fields:prior.fields
+        content:prior.content,purchaseNotice:prior.purchaseNotice ?? '',tags:prior.tags,listed:prior.listed,
+        variants:prior.variants,fees:prior.fees,fields:prior.fields
       }:null,after:{name:data.name,en:data.en,category:data.category,format:data.format,subtitle:data.subtitle,title:data.title,
-        content:data.content,tags:data.tags,listed:input.listed===true,variants:data.variants,fees:data.fees,fields:data.fields}});
+        content:data.content,purchaseNotice:data.purchaseNotice,tags:data.tags,listed:input.listed===true,
+        variants:data.variants,fees:data.fees,fields:data.fields}});
       return present(read(product,{staff:true}));
     });
   }
