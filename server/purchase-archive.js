@@ -18,17 +18,19 @@ function prepareReceipt(raw,apiKey) {
   // numeric identifiers, reordering fields, or recursing through nested results.
   const tokens=/"(?:[^"\\]|\\.)*"|[{}\[\],:]|[^\s"{}\[\],:]+/g;
   const parts=[];
+  const containers=[];
   let offset=0,depth=0,skipUntil=null,field='',match,primary=null,fallback=null;
   let inOrder=false,orderCode=null;
   while ((match=tokens.exec(raw))) {
     const token=match[0],opens=token==='{' || token==='[',closes=token==='}' || token===']';
     if (closes) {
       depth--;
+      containers.pop();
       if (depth===1) inOrder=false;
     }
     if (skipUntil!==null) {
       if (closes && depth===skipUntil) {offset=tokens.lastIndex;skipUntil=null;}
-      if (opens) depth++;
+      if (opens) {containers.push(field);depth++;}
       continue;
     }
     if (closes || token===',') {field='';continue;}
@@ -39,7 +41,10 @@ function prepareReceipt(raw,apiKey) {
       while (/\s/.test(raw[next] || '')) next++;
       if (raw[next]===':') {field=value;continue;}
     }
-    const secret=shouldMask(field) || containsKey(value,apiKey);
+    // Account credentials are purchased goods in the restricted staff archive.
+    const accountDelivery=containers[1]==='delivery' &&
+      (containers[2]==='accounts' || depth===2 && field==='accounts');
+    const secret=(!accountDelivery && shouldMask(field)) || containsKey(value,apiKey);
     if (secret) {
       parts.push(raw.slice(offset,match.index),'"[已遮盖]"');
       offset=tokens.lastIndex;
@@ -58,7 +63,7 @@ function prepareReceipt(raw,apiKey) {
       else if (field==='purchase_id') primary=ref;
       else fallback=ref;
     }
-    if (opens) depth++;
+    if (opens) {containers.push(field);depth++;}
     field='';
   }
   const redacted=parts.length>0;

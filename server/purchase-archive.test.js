@@ -6,6 +6,7 @@ const {once}=require('node:events');
 const {setTimeout:delay}=require('node:timers/promises');
 const {createShop}=require('./http');
 const {purchaseArchive,migrateReceipts,saveReceipt}=require('./purchase-archive');
+const {verifiedResult}=require('./upstream-result');
 
 const archive='/api/staff/upstream/purchases';
 const fixtureKey='only-a-synthetic-supplier-credential';
@@ -81,6 +82,7 @@ test('legacy migration keeps original delivery evidence separate from the older 
   assert.equal(JSON.parse(saved.jsonText).items[0].code,'SAMPLE');
   assert.doesNotMatch(saved.jsonText,/private-note/);
   const summary=archive.detail(owner,archive.list({q:'INITIAL-REF'}).rows[0].id);
+  assert.equal(shop.upstream.jobs(number)[0].httpStatus,503);
   assert.equal(summary.jsonText,null);
   assert.equal(summary.responseHash,evidence.responseHash);
   assert.throws(()=>db.run("UPDATE upstream_purchase_archive SET state='unknown' WHERE id=?",saved.id),/immutable/);
@@ -99,45 +101,42 @@ test('redaction preserves long order IDs, nested fields and all other response t
   assert.equal(record.responseHash,createHash('sha256').update(raw).digest('hex'));
 });
 
-test('private deliveries are masked before persistence and are not released or automatically retried',async t=>{
-  const {queue,respond,staff,shop,buyer,client,calls}=await setup(t,{retrySafe:true});
+test('purchased accounts reach the buyer through pickup and order details',async t=>{
+  const {queue,respond,staff,client,buyer,shop}=await setup(t);
   const customer=await client(buyer);
-  const sensitive={user:'PRIVATE-USER',password:'PRIVATE-PASSWORD',verifyEmail:'PRIVATE-VERIFICATION'};
-  const body={success:true,order:{status:'completed',orderCode:'DEMO-REF',quantity:1},
-    delivery:{accounts:[{...sensitive,otherInfo:'PRIVATE-EXTRA'}]}};
-  for (const [raw,httpStatus] of [[body,200],[body,503],[[{delivery:sensitive}],200]]) {
-    const order=queue();
-    const before=calls.length;
-    assert.equal((await respond(raw,httpStatus)).state,'review');
-    assert.equal(await shop.upstream.runOne(),null);
-    assert.equal(calls.length,before+1);
-    const record=(await staff(archive+'?q='+order.number)).rows[0];
-    assert.equal(record.errorCode,'upstream_private_delivery');
+  for (const accounts of ['buyer@example.test----sample-password',
+    [{user:'buyer@example.test',password:'sample-password',verifyEmail:'verify@example.test',
+      otherInfo:{token:'purchased-account-token'}}]]) {
+    const paid=queue();
+    const raw={success:true,order:{orderCode:'ACCOUNT-'+paid.number,status:'completed',
+      productId,quantity:1,finalQuantity:1},payment:{balance:191.47},delivery:{accounts}};
+    assert.equal((await respond(raw)).state,'succeeded');
+    const expected=typeof accounts==='string'?accounts:JSON.stringify(accounts[0]);
+    const status=await customer('/api/pickup/status',200,{code:paid.pickupCode});
+    assert.equal(status.state,'succeeded');
+    assert.equal(status.result.items[0].code,expected);
+    const view=await customer('/api/orders/purchase/'+paid.number);
+    assert.ok(JSON.stringify(view).includes(JSON.stringify(expected).slice(1,-1)));
+    assert.doesNotMatch(JSON.stringify([status,view]),/191\.47|ACCOUNT-/);
+    const record=(await staff(archive+'?q='+paid.number)).rows[0];
     const detail=await staff(archive+'/'+record.id);
-    assert.equal(detail.redacted,true);
-    const safe=JSON.parse(detail.jsonText);
-    if (!Array.isArray(raw)) {
-      assert.equal(safe.order.orderCode,'DEMO-REF');
-      assert.equal(safe.delivery.accounts,'[已遮盖]');
-      const jobs=(await staff('/api/staff/upstream/products?number=DEMO-REF')).jobs;
-      const matching=jobs.find(job=>job.number===order.number);
-      assert.equal(matching.purchaseReference,'DEMO-REF');
-      assert.equal(matching.evidence.purchaseReference,'DEMO-REF');
-      assert.doesNotMatch(JSON.stringify(jobs),/PRIVATE-/);
-    }
-    const status=await customer('/api/pickup/status',200,{code:order.pickupCode});
-    assert.deepEqual(status,{number:order.number,state:'review'});
-    const view=await customer('/api/orders/purchase/'+order.number);
-    assert.equal(view.summary.status,'review');
-    const rejected=await staff('/api/staff/upstream/orders/'+order.number+'/resolve',400,{
-      confirmedPurchase:true,result:{...success('DEMO'),delivery:body.delivery},note:'test'
-    });
-    assert.equal(rejected.code,'upstream_private_delivery');
-    assert.doesNotMatch(JSON.stringify([record,detail,status,view,rejected,shop.upstream.jobs(order.number)]),/PRIVATE-/);
+    assert.deepEqual(JSON.parse(detail.jsonText).delivery.accounts,accounts);
+    assert.doesNotMatch(JSON.stringify(shop.db.all('SELECT * FROM audit_log')),/sample-password/);
   }
-  for (const table of ['upstream_purchase_archive','upstream_purchase_jobs','delivery_jobs','audit_log']) {
-    assert.doesNotMatch(JSON.stringify(shop.db.all('SELECT * FROM '+table)),/PRIVATE-/);
+});
+
+test('account deliveries require matching completed orders and complete distinct contents',()=>{
+  const job={upstream_product_id:productId,quantity:1};
+  const raw={success:true,order:{orderCode:'ACCOUNT-TEST',status:'completed',productId,quantity:1},
+    delivery:{accounts:'sample-account----sample-password'}};
+  for (const order of [{status:'processing'},{productId:'other'},{quantity:2},{finalQuantity:2}]) {
+    assert.throws(()=>verifiedResult(job,{...raw,order:{...raw.order,...order}}),{status:400});
   }
+  for (const accounts of ['',null,{},[], '[已遮盖]',[{password:'[已遮盖]'}]]) {
+    assert.throws(()=>verifiedResult(job,{...raw,delivery:{accounts}}),{status:400});
+  }
+  assert.throws(()=>verifiedResult({...job,quantity:2},{...raw,order:{...raw.order,quantity:2},
+    delivery:{accounts:['same-account','same-account']}}),{status:400});
 });
 
 test('legacy details are masked on read without rewriting the historical receipt',async t=>{
@@ -149,7 +148,8 @@ test('legacy details are masked on read without rewriting the historical receipt
     VALUES(?,1,'legacy','review',?,1)`,number,raw);
   const detail=await staff(archive+'/'+row.lastInsertRowid);
   assert.equal(detail.redacted,true);
-  assert.doesNotMatch(JSON.stringify(detail),/PRIVATE-/);
+  assert.deepEqual(JSON.parse(detail.jsonText).delivery.accounts,[{password:'PRIVATE-TEST'}]);
+  assert.doesNotMatch(JSON.stringify(detail),/PRIVATE-VERIFY|PRIVATE-USER/);
   assert.equal(JSON.parse(detail.jsonText).order.orderCode,'DEMO');
   assert.equal(shop.db.get('SELECT response_json FROM upstream_purchase_archive WHERE id=?',detail.id).response_json,raw);
 });
@@ -268,6 +268,22 @@ test('supplier JSON preserves extra fields and exact numbers, with no response b
   assert.equal(calls.length,1);
 });
 
+test('HTTP 500 remains visible for a failed purchase without a supplier order code',async t=>{
+  const {queue,respond,staff,calls}=await setup(t);
+  const {number}=queue();
+  const response={success:false,lang:'vi',message:'Khong the xu ly giao dich luc nay'};
+  assert.equal((await respond(response,500)).state,'review');
+  const {jobs}=await staff('/api/staff/upstream/products?number='+number);
+  assert.equal(jobs[0].httpStatus,500);
+  assert.equal(jobs[0].purchaseReference,null);
+  const {rows}=await staff(archive+'?q='+number);
+  assert.equal(rows[0].httpStatus,500);
+  const detail=await staff(archive+'/'+rows[0].id);
+  assert.equal(detail.httpStatus,500);
+  assert.deepEqual(JSON.parse(detail.jsonText),response);
+  assert.equal(calls.length,1);
+});
+
 test('the original error response remains available after a separate manual delivery is recorded',async t=>{
   const {queue,respond,staff,owner,calls}=await setup(t);
   const order=queue();
@@ -287,6 +303,9 @@ test('the original error response remains available after a separate manual deli
   assert.equal(original.orderState,'succeeded');
   const corrected=list.rows.find(row=>row.source==='manual');
   const manual=await staff(archive+'/'+corrected.id);
+  assert.equal(manual.httpStatus,null);
+  const {jobs}=await staff('/api/staff/upstream/products?number='+order.number);
+  assert.equal(jobs[0].httpStatus,409);
   assert.equal(manual.actor,owner.username);
   assert.equal(manual.state,'succeeded');
   assert.deepEqual(JSON.parse(manual.jsonText),result);
@@ -303,6 +322,8 @@ test('automatic retries retain each separate response with a stable request key'
   const failed=(await staff(archive+'?state=retry')).rows[0];
   assert.equal(failed.attempt,1);
   assert.equal(failed.httpStatus,503);
+  const jobs=async()=> (await staff('/api/staff/upstream/products?number='+order.number)).jobs;
+  assert.equal((await jobs())[0].httpStatus,503);
   const confirmation=success('RETRY-SUCCESS');
   // Let the real retry delay elapse without altering private queue tables.
   await delay(2100);
@@ -310,6 +331,8 @@ test('automatic retries retain each separate response with a stable request key'
   const rows=(await staff(archive+'?q='+order.number)).rows;
   assert.equal(rows.length,2);
   const latest=rows.find(row=>row.attempt===2);
+  assert.equal(latest.httpStatus,200);
+  assert.equal((await jobs())[0].httpStatus,200);
   const before=await staff(archive+'/'+failed.id);
   const after=await staff(archive+'/'+latest.id);
   assert.deepEqual(JSON.parse(before.jsonText),first);

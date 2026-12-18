@@ -53,6 +53,7 @@ test('archive supports query, outcome, page, all attempts for an order and reset
   assert.match(html,/&lt;样品&gt;/);
   assert.match(html,/UP-17/);
   assert.match(html,/第 2 次/);
+  assert.match(html,/HTTP 200/);
   assert.doesNotMatch(html,/<样品>|<pre>/);
   node('q').value='ABC + & 查单';
   node('state').value='review';
@@ -69,6 +70,36 @@ test('archive supports query, outcome, page, all attempts for an order and reset
   await form.onreset(event);
   assert.equal(query().get('q'),'');
   assert.ok(paths.every(path=>path.startsWith(base+'?')));
+});
+
+test('archive list and detail show the HTTP code separately from the purchase outcome',async()=>{
+  const error={...record,httpStatus:500,state:'review',orderState:'review',errorCode:'upstream_http_transient'};
+  const {node}=await mount({list:()=>({...page,rows:[error,{...error,httpStatus:200}]}),detail:()=>error});
+  const html=node('#pa-results').innerHTML;
+  assert.match(html,/HTTP 状态/);
+  assert.match(html,/HTTP 500.*上游服务器内部错误/);
+  assert.match(html,/HTTP 200.*上游已响应/);
+  assert.equal((html.match(/待核对/g)||[]).length,2);
+  assert.doesNotMatch(html,/已交付|成功/);
+  await node('[data-record]').onclick();
+  assert.match(node('.pa-detail').innerHTML,/500 · 上游服务器内部错误/);
+});
+
+test('no HTTP status is invented for missing responses, manual entries or mock receipts',async()=>{
+  const rows=[
+    {...record,httpStatus:null,errorCode:'upstream_network_error'},
+    {...record,httpStatus:null,source:'manual'},
+    {...record,httpStatus:null,source:'mock'},
+    {...record,httpStatus:null,source:'legacy'},
+    {...record,httpStatus:599}
+  ];
+  const {node}=await mount({list:()=>({...page,rows})});
+  const html=node('#pa-results').innerHTML;
+  assert.match(html,/未收到响应/);
+  assert.match(html,/未记录/);
+  assert.equal((html.match(/不适用/g)||[]).length,2);
+  assert.match(html,/HTTP 599/);
+  assert.doesNotMatch(html,/HTTP (?:0|200|null|undefined)/);
 });
 
 test('formatted preview and explicit copying preserve the exact archived JSON, including long integers',async()=>{
@@ -134,13 +165,14 @@ test('merchant can look up a supplier code from the task list and keep the local
   tab.dataset.tab='upstream';
   search.elements={number:{value:' ORDER+6789XYZ '}};
   const queries=[],context={window:{}};
+  runInNewContext(script,context,{filename:'online/purchases.js'});
   runInNewContext(readFileSync(join(__dirname,'../online/merchant.js'),'utf8'),context);
   context.window.FoldOnlineMerchant.mount(root,{account:{role:'owner',username:'test'},alive:()=>true,escape:String,
     async call(path) {
       if (path==='/staff/catalog') return [];
       queries.push(path);
       return {products:[],stock:[],jobs:queries.length===1?[]:[
-        {number:'FD-SAMPLE',purchaseReference:'ORDER+6789XYZ',state:'review',attempts:1,quantity:1}
+        {number:'FD-SAMPLE',purchaseReference:'ORDER+6789XYZ',state:'review',attempts:1,quantity:1,httpStatus:500}
       ]};
     }});
   await tab.onclick();
@@ -150,5 +182,6 @@ test('merchant can look up a supplier code from the task list and keep the local
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(queries.at(-1),'/staff/upstream/products?number=ORDER%2B6789XYZ');
   assert.match(body.innerHTML,/上游单号 ORDER\+6789XYZ/);
+  assert.match(body.innerHTML,/HTTP 500.*上游服务器内部错误/);
   assert.match(body.innerHTML,/data-archive="FD-SAMPLE"/);
 });

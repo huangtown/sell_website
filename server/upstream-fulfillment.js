@@ -99,11 +99,14 @@ function upstreamFulfillment(db,catalog,{
 
   function jobs(orderNumber='') {
     const number=rules.text(orderNumber,'订单号',120,{optional:true});
+    // Failure evidence can survive a later successful retry. Read the receipt
+    // for this attempt and keep manual corrections separate from HTTP responses.
     return db.all(`SELECT j.order_id AS number,
       CASE WHEN r.order_id IS NOT NULL THEN 'refunded'
            WHEN v.order_id IS NOT NULL AND j.state<>'succeeded' THEN 'revoked' ELSE j.state END AS state,
       (r.order_id IS NULL AND j.state='queued' AND c.purchase_account IS NOT ?) AS accountBlocked,
       j.resolution,j.attempts,j.error_code AS errorCode,j.evidence,${lastReference} AS purchaseReference,j.started_at AS startedAt,
+      receipt.http_status AS httpStatus,receipt.source AS httpSource,
       j.completed_at AS completedAt,c.idempotency_key AS requestKey,v.created_at AS pickupRevokedAt,v.closure_note AS closureNote,
       o.created_at AS date,u.username AS buyer,json_extract(o.snapshot,'$.title') AS title,
       json_extract(o.snapshot,'$.variantName') AS variant,c.quantity,c.upstream_product_id AS upstreamProductId
@@ -111,6 +114,11 @@ function upstreamFulfillment(db,catalog,{
       JOIN users u ON u.id=o.user_id JOIN pickup_codes c ON c.order_id=j.order_id
       LEFT JOIN order_refunds r ON r.order_id=j.order_id
       LEFT JOIN pickup_revocations v ON v.order_id=j.order_id
+      LEFT JOIN upstream_purchase_archive receipt ON receipt.id=(
+        SELECT a.id FROM upstream_purchase_archive a
+        WHERE a.order_id=j.order_id AND a.attempt=j.attempts AND a.source<>'manual'
+          AND (a.source<>'legacy' OR a.http_status IS NOT NULL)
+        ORDER BY a.id DESC LIMIT 1)
       ${number?`WHERE j.order_id=? COLLATE NOCASE OR EXISTS (SELECT 1 FROM upstream_archive_lookup a WHERE a.order_id=j.order_id
         AND (a.resolved_reference=? COLLATE NOCASE OR a.legacy_reference=? COLLATE NOCASE))`:''}
       ORDER BY (r.order_id IS NULL AND j.state='review') DESC,accountBlocked DESC,o.created_at DESC,j.order_id DESC LIMIT 100`,
@@ -415,8 +423,8 @@ function upstreamFulfillment(db,catalog,{
       receipt.prepared=prepareReceipt(raw,key);
       evidence.purchaseReference=receipt.prepared.reference;
     }
-    // A response containing credentials must not be delivered or treated as
-    // a transient failure, even when the supplier also reports HTTP 5xx.
+    // Credentials outside the purchased delivery.accounts require review,
+    // including when the supplier also reports HTTP 5xx.
     requireThat(!containsPrivateFields(result),502,'响应含账号认证信息，已停止自动交付。','upstream_private_delivery');
     if (rules.isObject(result)) {
       evidence.receivedCount=Array.isArray(result.items)?result.items.length:null;

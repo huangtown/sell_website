@@ -622,9 +622,9 @@ window.FoldOnlineMerchant = (() => {
           <button class="delivery-secondary" type="submit">查找任务</button>
           ${number?'<button class="delivery-link" type="reset">清除筛选</button>':'<span class="om-muted">优先显示待核对任务，最多显示 100 笔。</span>'}
         </form>
-        ${settings.jobs.length?`<div class="om-table-wrap"><table class="om-table"><thead><tr><th>订单</th><th>商品</th><th>买家</th><th>状态</th><th>尝试次数</th><th>处理</th></tr></thead><tbody>
+        ${settings.jobs.length?`<div class="om-table-wrap"><table class="om-table pa-tasks" aria-label="采购任务"><thead><tr><th>订单</th><th>商品</th><th>买家</th><th>任务状态</th><th>最近 HTTP 状态</th><th>尝试次数</th><th>处理</th></tr></thead><tbody>
           ${settings.jobs.map(job=>`<tr><td>${escape(job.number)}${job.purchaseReference!=null?'<small>上游单号 '+escape(job.purchaseReference)+'</small>':''}</td><td>${escape(job.title)} · ${escape(job.variant)} × ${job.quantity}</td>
-          <td>${escape(job.buyer)}</td><td>${jobStatus(job)}</td><td>${job.attempts}</td>
+          <td>${escape(job.buyer)}</td><td>${jobStatus(job)}</td>${window.FoldPurchaseArchive.httpStatusCell(job)}<td>${job.attempts}</td>
           <td><div class="on-actions">${job.attempts?`<button class="delivery-link" type="button" data-archive="${escape(job.number)}">采购记录</button>`:''}
             ${job.state==='queued' && job.accountBlocked?`<button class="delivery-link" type="button" data-hold="${escape(job.number)}">转人工核对</button>`:''}
             ${canRevoke(job)?`<button class="delivery-link" type="button" data-revoke-code="${escape(job.number)}">作废提货码</button>`:''}
@@ -839,7 +839,8 @@ window.FoldOnlineMerchant = (() => {
         } finally {submit.disabled=false;}
       };
     }
-    function resolveReview({number,upstreamProductId,quantity,requestKey,startedAt,errorCode,evidence,purchaseReference}) {
+    function resolveReview(job) {
+      const {number,upstreamProductId,quantity,requestKey,startedAt,errorCode,evidence,purchaseReference}=job;
       show(`<h2 id="dialog-title">核对上游采购结果</h2>
         <p>订单 ${escape(number)} · 上游商品 ID <strong>${escape(upstreamProductId)}</strong> · 应交付 ${quantity} 份</p>
         <dl class="om-data">
@@ -847,7 +848,8 @@ window.FoldOnlineMerchant = (() => {
           <dt>发起时间</dt><dd>${startedAt?new Date(startedAt).toLocaleString('zh-CN'):'未记录'}</dd>
           <dt>异常类型</dt><dd>${escape(errorCode || '待核对')}</dd>
           <dt>上游采购单号</dt><dd>${escape(purchaseReference ?? evidence?.purchaseReference ?? '上游未提供')}</dd>
-          <dt>响应状态</dt><dd>${escape(evidence?.httpStatus ?? '未收到响应')} · 返回明细 ${evidence?.receivedCount ?? '未知'} 份</dd>
+          <dt>HTTP 状态</dt><dd>${escape(window.FoldPurchaseArchive.httpStatusText(job))}</dd>
+          <dt>返回明细</dt><dd>${escape(evidence?.receivedCount ?? '未知')} 份</dd>
           ${evidence?.responseHash?'<dt>响应摘要</dt><dd>'+escape(evidence.responseHash)+'</dd>':''}
         </dl>
         <p class="om-muted">结果不明时，请凭请求标识向上游查单，避免再次采购。核实未成交后，店主或财务可在全店订单详情中退回余额。</p>

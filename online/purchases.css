@@ -2,17 +2,27 @@
 .pa-filter { margin-top:0; }
 .pa-filter .om-search { min-width:0; }
 .pa-filter .om-search input { min-width:0; }
-.pa-table { table-layout:fixed; }
-.pa-table th:first-child { width:23%; }
-.pa-table th:nth-child(2) { width:32%; }
-.pa-table th:nth-child(3) { width:20%; }
+.pa-table,.pa-tasks { table-layout:fixed; }
+.pa-table th:first-child { width:18%; }
+.pa-table th:nth-child(2) { width:26%; }
+.pa-table th:nth-child(3) { width:17%; }
 .pa-table th:nth-child(4) { width:11%; }
-.pa-table td { white-space:normal; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
-.pa-table td:first-child { min-width:0; }
-.pa-table td small { font:12px/1.5 var(--font-sans); }
+.pa-table th:nth-child(5) { width:15%; }
+.pa-tasks th:first-child { width:20%; }
+.pa-tasks th:nth-child(3) { width:10%; }
+.pa-tasks th:nth-child(5) { width:15%; }
+.pa-tasks th:nth-child(6) { width:8%; }
+.pa-table td,.pa-tasks td { white-space:normal; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+.pa-table td:first-child,.pa-tasks td:first-child { min-width:0; }
+.pa-table td small,.pa-tasks td small { font:12px/1.5 var(--font-sans); }
+.pa-tasks td:first-child { font:12px/1.55 var(--mono); letter-spacing:0; word-break:break-all; }
+.pa-tasks .on-actions { gap:2px 6px; }
+.pa-tasks .om-badge { white-space:normal; }
+.pa-tasks .audit-details pre { white-space:pre-wrap; }
+.pa-http > span { white-space:nowrap; font:600 13px/1.4 var(--mono); letter-spacing:0; }
+.pa-http-error { color:var(--s-media); }
 .pa-table td.pa-ids,.pa-table td.pa-ids small { font:12px/1.55 var(--mono); letter-spacing:0; }
-.pa-table td:last-child { white-space:nowrap; }
-.pa-table .delivery-link + .delivery-link { margin-left:6px; }
+.pa-table .delivery-link,.pa-tasks .delivery-link { white-space:nowrap; }
 .pa-table tbody tr:hover { background:color-mix(in srgb,var(--tile) 60%,transparent); }
 .pa-alert { color:var(--s-media); background:color-mix(in srgb,var(--s-media) 9%,var(--bg)); }
 #shop-dialog.pa-dialog { width:min(770px,94vw); }
@@ -37,16 +47,24 @@
 }
 @media(max-width:920px) {
   .on-workbench .om-tabs { border-radius:20px; }
-  .pa-table,.pa-table tbody { display:block; }
-  .pa-table thead { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; }
-  .pa-table tr {
+  .pa-table,.pa-table tbody,.pa-tasks,.pa-tasks tbody { display:block; }
+  .pa-table thead,.pa-tasks thead { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; }
+  .pa-table tr,.pa-tasks tr {
     margin-bottom:12px; padding:14px 16px; border:1px solid var(--hair); border-radius:15px;
     display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px;
   }
-  .pa-table td { border:0; padding:0; }
+  .pa-table td,.pa-tasks td { min-width:0; border:0; padding:0; }
   .pa-table td:nth-child(2) { grid-column:1/-1; padding:10px 0; border-block:1px solid var(--hair); }
   .pa-table td:nth-child(4) { grid-column:2; grid-row:1; text-align:right; }
+  .pa-table td.pa-http { grid-column:1/-1; grid-row:3; }
   .pa-table td:last-child { align-self:center; text-align:right; }
+  .pa-tasks td { grid-column:1/-1; }
+  .pa-tasks td:nth-child(2) { font-weight:600; }
+  .pa-tasks td:nth-child(3)::before { content:"买家  "; color:var(--ink-3); }
+  .pa-tasks td:nth-child(6)::before { content:"尝试次数  "; color:var(--ink-3); }
+  .pa-tasks td:last-child { border-top:1px solid var(--hair); padding-top:6px; }
+  .pa-table .pa-http,.pa-tasks .pa-http { display:flex; align-items:baseline; flex-wrap:wrap; gap:2px 8px; }
+  .om-table .pa-http small:only-child::before { content:"HTTP 状态 · "; }
 }
 @media(max-width:620px) {
   .pa-filter { gap:8px; }

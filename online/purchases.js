@@ -14,6 +14,34 @@ window.FoldPurchaseArchive=(()=>{
     return '<span class="om-badge '+(typeof tone==='string'?tone:'')+'">'+name(outcomes,row.state)+'</span>';
   };
 
+  const httpMeanings={
+    200:'上游已响应',400:'参数错误或钱包余额不足',401:'上游身份密钥无效',403:'上游拒绝访问',
+    404:'上游商品不存在',408:'请求超时',409:'库存不足、采购进行中或幂等冲突',
+    429:'请求频率超限',500:'上游服务器内部错误',502:'上游网关错误',
+    503:'上游采购保护服务暂不可用',504:'上游网关超时'
+  };
+  function httpStatus(row) {
+    const code=row.httpStatus;
+    if (Number.isInteger(code) && code>=100 && code<=599) {
+      return {code,label:httpMeanings[code] || '上游响应'};
+    }
+    const source=row.httpSource ?? row.source;
+    if (source==='manual' || source==='mock') return {label:'不适用'};
+    if (row.state==='processing') return {label:'等待响应'};
+    if (row.attempts===0) return {label:'尚未请求'};
+    if (row.errorCode==='upstream_network_error') return {label:'未收到响应'};
+    return {label:'未记录'};
+  }
+  function httpStatusCell(row) {
+    const {code,label}=httpStatus(row);
+    if (!code) return `<td class="pa-http"><small>${label}</small></td>`;
+    return `<td class="pa-http"><span${code>=400?' class="pa-http-error"':''}>HTTP ${code}</span><small>${label}</small></td>`;
+  }
+  function httpStatusText(row) {
+    const {code,label}=httpStatus(row);
+    return code?`${code} · ${label}`:label;
+  }
+
   // Only add whitespace between JSON tokens. Parsing and re-encoding could
   // change long numeric order IDs, decimal precision or escaped strings.
   function formatted(text) {
@@ -110,7 +138,7 @@ window.FoldPurchaseArchive=(()=>{
           ['上游采购单号',row.purchaseReference],['上游商品 ID',row.upstreamProductId],
           ['买家',row.buyer],['记录时间',time(row.date)],
           ...(row.actor?[['补录人',row.actor]]:[]),
-          ...(row.httpStatus!=null?[['HTTP 状态',row.httpStatus]]:[]),
+          ['HTTP 状态',httpStatusText(row)],
           ...(row.errorCode?[['异常类型',row.errorCode]]:[])
         ];
         const fields=entries=>entries.map(([label,value])=>`<div><dt>${label}</dt><dd>${escape(value ?? '—')}</dd></div>`).join('');
@@ -142,12 +170,13 @@ window.FoldPurchaseArchive=(()=>{
           return;
         }
         results.innerHTML=`<div class="om-table-wrap"><table class="om-table pa-table" aria-label="采购记录">
-          <thead><tr><th>商品与买家</th><th>本店订单号 / 上游采购单号</th><th>时间与来源</th><th>本次结果</th><th>核对</th></tr></thead>
+          <thead><tr><th>商品与买家</th><th>本店订单号 / 上游采购单号</th><th>时间与来源</th><th>本次结果</th><th>HTTP 状态</th><th>核对</th></tr></thead>
           <tbody>${data.rows.map((row,index)=>`<tr>
             <td><strong>${escape(row.title)} · ${escape(row.variant)} × ${escape(row.quantity)}</strong><small>${escape(row.buyer)}</small></td>
             <td class="pa-ids"><span>${escape(row.number)}</span><small>上游单号 ${escape(row.purchaseReference ?? '—')}</small></td>
             <td>${time(row.date)}<small>${escape(origin(row))}</small></td>
             <td>${badge(row)}<small>${row.hasJson?'含 JSON':'仅摘要'}</small>${row.orderState==='revoked'?'<small>'+orders.revoked+'</small>':''}</td>
+            ${httpStatusCell(row)}
             <td><button type="button" class="delivery-link" data-record="${index}">详情</button>
               <button type="button" class="delivery-link" data-related="${index}">查看同单</button></td></tr>`).join('')}
           </tbody></table></div>
@@ -176,5 +205,5 @@ window.FoldPurchaseArchive=(()=>{
     view.querySelector('#pa-refresh').onclick=()=>load(page);
     return load();
   }
-  return {mount};
+  return {mount,httpStatusCell,httpStatusText};
 })();
